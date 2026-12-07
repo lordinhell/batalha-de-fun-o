@@ -1817,8 +1817,8 @@
                         desc: 'Coringa para qualquer estrutura parada ou animada no canvas com desenho, física e toque customizados (alias: arena.objeto). Suporta dados, intervaloToque, destruirAoTocar e obj.destruir().'
                     },
                     {
-                        code: "arena.criarBarreira({ eixo: 'x', duracao: 4.5, refletirProjeteis: true, refletirCurvas: true, paredeCorporal: true });",
-                        desc: "Cria uma linha espelho (eixo: 'x', 'y' ou 'aleatorio', ou x1,y1,x2,y2). Reflete projéteis/curvas e vira parede para inimigos com dano corporal: no mesmo lado só bloqueia; em lados opostos devolve o dano corporal ao bater na parede (alias: arena.barreira)."
+                        code: "arena.criarBarreira({ eixo: 'x', duracao: 4.5, refletirProjeteis: true, refletirCurvas: true, paredeCorporal: true, chanceEspelharCorporal: 0.25 });",
+                        desc: "Cria uma linha espelho (eixo: 'x', 'y' ou 'aleatorio', ou x1,y1,x2,y2). Reflete projéteis/curvas, vira parede para dano corporal (mesmo lado bloqueia; lados opostos reflete) e dá chance (0 a 1) de espelhar você para o outro lado da linha evitando dano corporal (alias: arena.barreira)."
                     },
                     {
                         code: 'arena.paraCanvas(0, 0);',
@@ -2308,6 +2308,43 @@
                 const dmg = Math.max(0, Number(amount) || 0);
                 if (dmg <= 0) return 0;
 
+                // Chance de espelhar para o outro lado da linha da barreira ao sofrer dano corporal
+                if (!meta.refletido) {
+                    const mirrorBarrier = barriers.find(b => b.alive && b.owner === this && b.mirrorDodgeChance > 0);
+                    if (mirrorBarrier) {
+                        const enemy = meta.atacante || fighters[1 - this.slot];
+                        if (enemy && enemy !== this) {
+                            const bodyInfo = getFighterBodyDamageInfo(enemy);
+                            const dist = Math.hypot(enemy.x - this.x, enemy.y - this.y);
+                            const isBodyHit = meta.tipo === 'corporal' ||
+                                (meta.origem === 'direto' && bodyInfo.damage > 0 && dist <= this.radius + enemy.radius + 20);
+
+                            if (isBodyHit && Math.random() < mirrorBarrier.mirrorDodgeChance) {
+                                const oldX = this.x;
+                                const oldY = this.y;
+                                const mirrored = reflectPointAcrossLine(
+                                    oldX, oldY,
+                                    mirrorBarrier.x1, mirrorBarrier.y1,
+                                    mirrorBarrier.x2, mirrorBarrier.y2
+                                );
+                                this.x = clamp(mirrored.x, this.radius, ARENA_W - this.radius);
+                                this.y = clamp(mirrored.y, this.radius, ARENA_H - this.radius);
+                                this.trail = [];
+                                this.collisionCooldown = Math.max(this.collisionCooldown, 0.25);
+                                mirrorBarrier.flashTimer = 0.35;
+
+                                spawnParticles(oldX, oldY, mirrorBarrier.color, 16);
+                                spawnParticles(this.x, this.y, '#ffffff', 18);
+                                spawnFloatingText(oldX, oldY - this.radius - 8, '🪞 ESPELHOU!', mirrorBarrier.color);
+                                spawnFloatingText(this.x, this.y - this.radius - 8, '✨ 0 DANO', '#00ff88');
+                                sound.tone(620, 0.14, 'sine', 0.08, 1100);
+                                addLog(`[${this.expressao}] 🪞 Espelhou para o outro lado do eixo e evitou ${Math.round(dmg)} de dano!`, 'power');
+                                return 0;
+                            }
+                        }
+                    }
+                }
+
                 if (this.invincibleTimer > 0) {
                     spawnFloatingText(this.x, this.y - this.radius - 6, 'IMUNE', '#ffe600');
                     return 0;
@@ -2713,6 +2750,9 @@
                     reflectZones: opts.refletirZonas !== false,
                     reflectOrbits: opts.refletirOrbitas !== false,
                     reflectBodyDamage: (opts.paredeCorporal !== undefined ? opts.paredeCorporal : opts.refletirCorporal) !== false,
+                    mirrorDodgeChance: opts.chanceEspelharCorporal !== undefined
+                        ? clamp(Number(opts.chanceEspelharCorporal) || 0, 0, 1)
+                        : (((opts.paredeCorporal !== undefined ? opts.paredeCorporal : opts.refletirCorporal) !== false) ? 0.25 : 0),
                     blockEnemy: Boolean(opts.bloquearInimigo),
                     bodyReflectCooldown: 0,
                     flashTimer: 0.2,
