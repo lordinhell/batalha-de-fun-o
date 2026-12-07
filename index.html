@@ -1779,7 +1779,7 @@
             {
                 title: 'Objeto eu (quem ativa o poder)',
                 styleClass: '',
-                props: ['eu.x', 'eu.y', 'eu.vx', 'eu.vy', 'eu.hp', 'eu.maxHp', 'eu.raio', 'eu.escudo', 'eu.cor'],
+                props: ['eu.x', 'eu.y', 'eu.vx', 'eu.vy', 'eu.hp', 'eu.maxHp', 'eu.raio', 'eu.escudo', 'eu.cor', 'eu.danoCorporal'],
                 methods: [
                     { code: 'eu.curar(15);', desc: 'Recupera pontos de vida (HP).' },
                     { code: 'eu.ganharEscudo(20);', desc: 'Adiciona escudo absorvedor de dano.' },
@@ -1817,8 +1817,8 @@
                         desc: 'Coringa para qualquer estrutura parada ou animada no canvas com desenho, física e toque customizados (alias: arena.objeto). Suporta dados, intervaloToque, destruirAoTocar e obj.destruir().'
                     },
                     {
-                        code: "arena.criarBarreira({ eixo: 'x', duracao: 4.5, refletirProjeteis: true, refletirCurvas: true, refletirCorporal: true });",
-                        desc: "Cria uma linha espelho (eixo: 'x', 'y' ou 'aleatorio', ou coordenadas x1,y1,x2,y2) que reflete ataques inimigos e devolve dano corporal (alias: arena.barreira)."
+                        code: "arena.criarBarreira({ eixo: 'x', duracao: 4.5, refletirProjeteis: true, refletirCurvas: true, paredeCorporal: true });",
+                        desc: "Cria uma linha espelho (eixo: 'x', 'y' ou 'aleatorio', ou x1,y1,x2,y2). Reflete projéteis/curvas e vira parede para inimigos com dano corporal: no mesmo lado só bloqueia; em lados opostos devolve o dano corporal ao bater na parede (alias: arena.barreira)."
                     },
                     {
                         code: 'arena.paraCanvas(0, 0);',
@@ -2186,6 +2186,8 @@
                 this.baseRadius = bp.raio;
                 this.radius = bp.raio;
                 this.collisionDmg = bp.danoColisao;
+                this.customBodyDmg = null;
+                this.onBodyReflected = null;
                 this.cooldownMax = bp.cooldown;
                 this.cooldownTimer = bp.cooldown * 0.55;
                 this.codigo = bp.codigo || '';
@@ -2305,28 +2307,6 @@
                 if (isGameOver) return 0;
                 const dmg = Math.max(0, Number(amount) || 0);
                 if (dmg <= 0) return 0;
-
-                // Barreira refletora de dano corporal (ex: |x|)
-                if (!meta.refletido) {
-                    const activeBarrier = barriers.find(b => b.alive && b.owner === this && b.reflectBodyDamage);
-                    if (activeBarrier) {
-                        const enemy = meta.atacante || fighters[1 - this.slot];
-                        if (enemy && enemy !== this) {
-                            const dist = Math.hypot(enemy.x - this.x, enemy.y - this.y);
-                            const isBodyHit = meta.tipo === 'corporal' ||
-                                (meta.origem === 'direto' && dist <= this.radius + enemy.radius + 20);
-                            if (isBodyHit) {
-                                activeBarrier.flashTimer = 0.32;
-                                spawnFloatingText(this.x, this.y - this.radius - 10, '🪞 DEVOLVIDO!', activeBarrier.color);
-                                spawnParticles(this.x, this.y, activeBarrier.color, 18);
-                                sound.tone(740, 0.14, 'triangle', 0.08, 1080);
-                                addLog(`[${this.expressao}] 🪞 Barreira devolveu ${Math.round(dmg)} de dano corporal!`, 'power');
-                                enemy.receiveDamage(dmg, false, { refletido: true, atacante: this });
-                                return 0;
-                            }
-                        }
-                    }
-                }
 
                 if (this.invincibleTimer > 0) {
                     spawnFloatingText(this.x, this.y - this.radius - 6, 'IMUNE', '#ffe600');
@@ -2458,7 +2438,21 @@
                 maxHp:  { get: () => self.maxHp },
                 raio:   { get: () => self.radius },
                 escudo: { get: () => self.shield },
-                cor:    { get: () => self.cor }
+                cor:    { get: () => self.cor },
+                danoCorporal: {
+                    get: () => self.customBodyDmg !== null ? self.customBodyDmg : self.collisionDmg,
+                    set: v => {
+                        if (v === null || v === undefined) {
+                            self.customBodyDmg = null;
+                        } else if (Number.isFinite(Number(v))) {
+                            self.customBodyDmg = clamp(Number(v), 0, 5000);
+                        }
+                    }
+                },
+                aoRefletirCorporal: {
+                    get: () => self.onBodyReflected,
+                    set: fn => { self.onBodyReflected = typeof fn === 'function' ? fn : null; }
+                }
             });
 
             const apiInimigo = {
@@ -2718,8 +2712,9 @@
                     reflectShockwaves: opts.refletirOndas !== false,
                     reflectZones: opts.refletirZonas !== false,
                     reflectOrbits: opts.refletirOrbitas !== false,
-                    reflectBodyDamage: opts.refletirCorporal !== false,
+                    reflectBodyDamage: (opts.paredeCorporal !== undefined ? opts.paredeCorporal : opts.refletirCorporal) !== false,
                     blockEnemy: Boolean(opts.bloquearInimigo),
+                    bodyReflectCooldown: 0,
                     flashTimer: 0.2,
                     alive: true,
                     destruir() {
@@ -2873,6 +2868,50 @@
                     sound.collide();
                     screenShake = Math.max(screenShake, 0.22);
                     spawnParticles((f1.x + f2.x) / 2, (f1.y + f2.y) / 2, '#ffffff', 16);
+                }
+            }
+        }
+
+        function getFighterBodyDamageInfo(fighter) {
+            if (!fighter) return { damage: 0, expCtrl: null };
+            if (fighter.customBodyDmg !== null && Number.isFinite(fighter.customBodyDmg)) {
+                return { damage: Math.max(0, fighter.customBodyDmg), expCtrl: null };
+            }
+            // Compatibilidade automática com a Exponencial (e^x) já salva no localStorage
+            const expCtrl = customObjects.find(obj => obj.alive && obj.owner === fighter && obj.dados && typeof obj.dados.forcaMult === 'number');
+            if (expCtrl) {
+                const base = fighter.collisionDmg > 0 ? fighter.collisionDmg : 4;
+                return { damage: base * expCtrl.dados.forcaMult, expCtrl };
+            }
+            return { damage: Math.max(0, fighter.collisionDmg || 0), expCtrl: null };
+        }
+
+        function notifyBodyWallReflection(fighter, bodyInfo, dmg) {
+            if (fighter && typeof fighter.onBodyReflected === 'function') {
+                try {
+                    fighter.onBodyReflected(dmg);
+                } catch (err) {
+                    addLog(`Erro em aoRefletirCorporal de ${fighter.nome}: ${err.message}`, 'error');
+                }
+            }
+            // Se for a Exponencial (e^x), zera os acúmulos ao bater na parede refletora
+            if (bodyInfo && bodyInfo.expCtrl && bodyInfo.expCtrl.dados) {
+                const d = bodyInfo.expCtrl.dados;
+                if (d.velMult > 1 || d.forcaMult > 1) {
+                    d.velMult = 1;
+                    d.forcaMult = 1;
+                    d.velStacks = 0;
+                    d.forcaStacks = 0;
+                    fighter.speedMult = 1;
+                    fighter.speedMultTimer = 0;
+                    fighter.sizeMult = 1;
+                    fighter.sizeMultTimer = 0;
+                    const mag = Math.hypot(fighter.vx, fighter.vy);
+                    if (mag > 0.1) {
+                        fighter.vx = (fighter.vx / mag) * fighter.baseSpeed;
+                        fighter.vy = (fighter.vy / mag) * fighter.baseSpeed;
+                    }
+                    addLog(`[${fighter.expressao}] 💥 Impacto na parede refletora — Status zerados!`);
                 }
             }
         }
@@ -3058,20 +3097,53 @@
                     }
                 }
 
-                // 0f. Opcional: rebater o próprio inimigo na barreira
-                if (b.blockEnemy && b.target) {
-                    const res = closestPointOnSegment(b.target.x, b.target.y, b.x1, b.y1, b.x2, b.y2);
-                    const minD = b.target.radius + halfThick;
-                    if (res.dist < minD) {
-                        const side = (b.target.x - res.x) * nx + (b.target.y - res.y) * ny >= 0 ? 1 : -1;
-                        b.target.x = res.x + nx * side * (minD + 1);
-                        b.target.y = res.y + ny * side * (minD + 1);
-                        const dot = b.target.vx * nx + b.target.vy * ny;
-                        if (dot * side < 0) {
-                            b.target.vx -= 2 * dot * nx;
-                            b.target.vy -= 2 * dot * ny;
-                            b.flashTimer = 0.2;
-                            sound.bounce();
+                // 0f. Parede / reflexão para inimigos com dano corporal (depende do lado da modular)
+                if (b.bodyReflectCooldown > 0) b.bodyReflectCooldown = Math.max(0, b.bodyReflectCooldown - dt);
+                if (b.target) {
+                    const bodyInfo = getFighterBodyDamageInfo(b.target);
+                    const hasBodyDamage = bodyInfo.damage > 0;
+                    const shouldBlock = b.blockEnemy || (b.reflectBodyDamage && hasBodyDamage);
+
+                    if (shouldBlock) {
+                        const res = closestPointOnSegment(b.target.x, b.target.y, b.x1, b.y1, b.x2, b.y2);
+                        const minD = b.target.radius + halfThick;
+                        if (res.dist < minD) {
+                            let rawSide = (b.target.x - res.x) * nx + (b.target.y - res.y) * ny;
+                            if (Math.abs(rawSide) < 0.001) {
+                                rawSide = -(b.target.vx * nx + b.target.vy * ny);
+                            }
+                            const enemySide = rawSide >= 0 ? 1 : -1;
+
+                            // Empurra o inimigo para fora da parede e rebate sua velocidade
+                            b.target.x = res.x + nx * enemySide * (minD + 1.5);
+                            b.target.y = res.y + ny * enemySide * (minD + 1.5);
+                            const dot = b.target.vx * nx + b.target.vy * ny;
+                            if (dot * enemySide < 0) {
+                                b.target.vx -= 2 * dot * nx;
+                                b.target.vy -= 2 * dot * ny;
+                            }
+
+                            // Verifica se a função dona da barreira (ex: |x|) está do mesmo lado ou do outro lado
+                            const ownerSigned = (b.owner.x - b.x1) * nx + (b.owner.y - b.y1) * ny;
+                            const sameSide = (ownerSigned * enemySide) >= 0;
+
+                            if (!sameSide && b.reflectBodyDamage && hasBodyDamage && b.bodyReflectCooldown <= 0) {
+                                // Lados opostos: a parede devolve o dano corporal contra quem bateu nela
+                                b.bodyReflectCooldown = 0.28;
+                                b.flashTimer = 0.34;
+                                const dmg = Math.round(bodyInfo.damage);
+                                spawnParticles(res.x, res.y, b.color, 18);
+                                spawnFloatingText(res.x, res.y - 12, `🪞 -${dmg}`, b.color);
+                                sound.tone(740, 0.14, 'triangle', 0.08, 1080);
+                                addLog(`[${b.owner.expressao}] 🪞 Parede refletiu ${dmg} de dano corporal em ${b.target.expressao}!`, 'power');
+                                b.target.receiveDamage(dmg, false, { refletido: true, atacante: b.owner });
+                                notifyBodyWallReflection(b.target, bodyInfo, dmg);
+                            } else {
+                                // Mesmo lado: funciona apenas como parede física (modular pode apanhar normalmente)
+                                b.flashTimer = Math.max(b.flashTimer, 0.14);
+                                spawnParticles(res.x, res.y, '#94a3b8', 6);
+                                sound.bounce();
+                            }
                         }
                     }
                 }
@@ -3552,40 +3624,56 @@
                 const alpha = Math.min(1, b.duration / 0.45);
                 const flash = b.flashTimer > 0 ? Math.min(1, b.flashTimer / 0.25) : 0;
 
+                // Verifica se dono e inimigo estão no mesmo lado ou em lados opostos
+                let sameSide = false;
+                if (b.owner && b.target) {
+                    const dx = b.x2 - b.x1;
+                    const dy = b.y2 - b.y1;
+                    const len = Math.hypot(dx, dy) || 1;
+                    const nx = -dy / len;
+                    const ny = dx / len;
+                    const sOwner = (b.owner.x - b.x1) * nx + (b.owner.y - b.y1) * ny;
+                    const sEnemy = (b.target.x - b.x1) * nx + (b.target.y - b.y1) * ny;
+                    sameSide = (sOwner * sEnemy) >= 0;
+                }
+
                 ctx.save();
                 ctx.globalAlpha = alpha;
                 ctx.lineCap = 'round';
 
-                // Brilho externo da barreira espelho
+                // Brilho externo (mais intenso quando em lados opostos / modo espelho)
                 ctx.shadowColor = flash > 0 ? '#ffffff' : b.color;
-                ctx.shadowBlur = 16 + flash * 18;
-                ctx.strokeStyle = flash > 0 ? '#ffffff' : b.color;
+                ctx.shadowBlur = (sameSide ? 8 : 18) + flash * 18;
+                ctx.strokeStyle = flash > 0 ? '#ffffff' : (sameSide ? hexToRgba(b.color, 0.55) : b.color);
                 ctx.lineWidth = b.thickness + flash * 5;
+                if (sameSide) ctx.setLineDash([12, 6]);
                 ctx.beginPath();
                 ctx.moveTo(b.x1, b.y1);
                 ctx.lineTo(b.x2, b.y2);
                 ctx.stroke();
 
                 // Núcleo branco espelhado
+                ctx.setLineDash([]);
                 ctx.shadowBlur = 0;
-                ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-                ctx.lineWidth = Math.max(2, b.thickness * 0.35);
+                ctx.strokeStyle = sameSide ? 'rgba(226, 232, 240, 0.55)' : 'rgba(255, 255, 255, 0.94)';
+                ctx.lineWidth = Math.max(1.8, b.thickness * 0.34);
                 ctx.beginPath();
                 ctx.moveTo(b.x1, b.y1);
                 ctx.lineTo(b.x2, b.y2);
                 ctx.stroke();
 
-                // Etiqueta discreta da barreira (ex: EIXO X / EIXO Y)
+                // Etiqueta discreta indicando o modo atual (ESPELHO vs PAREDE)
                 if (b.rotulo) {
-                    const lx = b.eixo === 'x' ? ARENA_W - 64 : (b.eixo === 'y' ? ARENA_W / 2 + 44 : (b.x1 + b.x2) / 2);
+                    const lx = b.eixo === 'x' ? ARENA_W - 88 : (b.eixo === 'y' ? ARENA_W / 2 + 78 : (b.x1 + b.x2) / 2);
                     const ly = b.eixo === 'x' ? ARENA_H / 2 - 14 : (b.eixo === 'y' ? 24 : (b.y1 + b.y2) / 2 - 14);
                     ctx.font = '800 10px "JetBrains Mono", Consolas, monospace';
                     ctx.textAlign = 'center';
                     ctx.textBaseline = 'middle';
-                    ctx.fillStyle = b.color;
+                    ctx.fillStyle = sameSide ? '#cbd5e1' : b.color;
                     ctx.shadowColor = '#000000';
                     ctx.shadowBlur = 6;
-                    ctx.fillText(`🪞 ${b.rotulo}`, lx, ly);
+                    const tag = sameSide ? `🧱 ${b.rotulo} (PAREDE)` : `🪞 ${b.rotulo} (ESPELHO)`;
+                    ctx.fillText(tag, lx, ly);
                 }
 
                 ctx.restore();
