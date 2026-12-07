@@ -1,0 +1,3733 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Batalha de Funções — Sandbox</title>
+    <style>
+        /* =====================================================================
+           VARIÁVEIS DE TEMA (NEON / BLUEPRINT MATEMÁTICO)
+           ===================================================================== */
+        :root {
+            --bg-deep: #070b14;
+            --bg-surface: #0d1424;
+            --bg-card: #111b30;
+            --bg-card-hover: #16233d;
+            --bg-input: #060a13;
+            --border-subtle: rgba(56, 189, 248, 0.18);
+            --border-strong: rgba(56, 189, 248, 0.42);
+            --text-primary: #eef4ff;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            --accent-cyan: #00f0ff;
+            --accent-magenta: #ff2a85;
+            --accent-green: #00ff88;
+            --accent-yellow: #ffe600;
+            --accent-orange: #ff7b00;
+            --accent-purple: #a855f7;
+            --danger: #ff4757;
+            --radius-sm: 8px;
+            --radius-md: 12px;
+            --radius-lg: 16px;
+            --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+            --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+            --shadow-glow: 0 0 28px rgba(0, 240, 255, 0.12);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html, body {
+            height: 100%;
+            background-color: var(--bg-deep);
+            background-image:
+                radial-gradient(circle at 12% 14%, rgba(0, 240, 255, 0.07), transparent 38%),
+                radial-gradient(circle at 88% 84%, rgba(168, 85, 247, 0.08), transparent 42%);
+            color: var(--text-primary);
+            font-family: var(--font-sans);
+            -webkit-font-smoothing: antialiased;
+            overflow-x: hidden;
+        }
+
+        button, input, textarea {
+            font-family: inherit;
+        }
+
+        /* Scrollbars discretas */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(7, 11, 20, 0.6);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(56, 189, 248, 0.28);
+            border-radius: 999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(56, 189, 248, 0.5);
+        }
+
+        /* =====================================================================
+           ESTRUTURA PRINCIPAL (2 ÁREAS: BIBLIOTECA ESQUERDA + ARENA DIREITA)
+           ===================================================================== */
+        .app-shell {
+            display: grid;
+            grid-template-columns: 340px 1fr;
+            min-height: 100vh;
+            max-width: 1680px;
+            margin: 0 auto;
+            gap: 16px;
+            padding: 14px;
+        }
+
+        /* =====================================================================
+           PAINEL LATERAL ESQUERDO — BIBLIOTECA DE FUNÇÕES
+           ===================================================================== */
+        .sidebar {
+            background: linear-gradient(180deg, rgba(13, 20, 36, 0.96), rgba(9, 14, 26, 0.98));
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-lg);
+            display: flex;
+            flex-direction: column;
+            max-height: calc(100vh - 28px);
+            position: sticky;
+            top: 14px;
+            box-shadow: var(--shadow-glow);
+            overflow: hidden;
+        }
+
+        .sidebar-header {
+            padding: 16px;
+            border-bottom: 1px solid var(--border-subtle);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .brand-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .brand-title {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .brand-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            background: rgba(0, 240, 255, 0.12);
+            border: 1px solid rgba(0, 240, 255, 0.45);
+            color: var(--accent-cyan);
+            font-family: var(--font-mono);
+            font-weight: 800;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 0 14px rgba(0, 240, 255, 0.18);
+        }
+
+        .brand-title h1 {
+            font-size: 16px;
+            font-weight: 800;
+            letter-spacing: 0.02em;
+            line-height: 1.15;
+        }
+
+        .brand-title span {
+            font-size: 11px;
+            color: var(--text-secondary);
+            display: block;
+            margin-top: 2px;
+        }
+
+        .count-pill {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            padding: 3px 8px;
+            border-radius: 999px;
+            background: rgba(56, 189, 248, 0.12);
+            border: 1px solid var(--border-subtle);
+            color: var(--accent-cyan);
+        }
+
+        /* Botão grande "+" Nova Função */
+        .btn-add-function {
+            width: 100%;
+            padding: 12px 16px;
+            border-radius: var(--radius-md);
+            border: 1px solid rgba(0, 240, 255, 0.65);
+            background: linear-gradient(135deg, rgba(0, 240, 255, 0.22), rgba(56, 189, 248, 0.12));
+            color: #ffffff;
+            font-size: 14px;
+            font-weight: 800;
+            letter-spacing: 0.02em;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            box-shadow: 0 0 20px rgba(0, 240, 255, 0.18);
+            transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+        }
+
+        .btn-add-function:hover {
+            transform: translateY(-1px);
+            background: linear-gradient(135deg, rgba(0, 240, 255, 0.34), rgba(56, 189, 248, 0.22));
+            box-shadow: 0 0 28px rgba(0, 240, 255, 0.32);
+        }
+
+        .btn-add-function .plus-symbol {
+            width: 24px;
+            height: 24px;
+            border-radius: 8px;
+            background: var(--accent-cyan);
+            color: #04101a;
+            font-size: 19px;
+            font-weight: 900;
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Lista de funções */
+        .roster-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .empty-roster {
+            margin: auto 4px;
+            padding: 26px 18px;
+            text-align: center;
+            border: 1px dashed rgba(56, 189, 248, 0.32);
+            border-radius: var(--radius-md);
+            background: rgba(6, 10, 19, 0.55);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .empty-roster-icon {
+            width: 52px;
+            height: 52px;
+            border-radius: 50%;
+            border: 2px dashed rgba(0, 240, 255, 0.45);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: var(--font-mono);
+            font-size: 20px;
+            color: var(--accent-cyan);
+        }
+
+        .empty-roster h3 {
+            font-size: 14px;
+            color: var(--text-primary);
+        }
+
+        .empty-roster p {
+            font-size: 12px;
+            color: var(--text-secondary);
+            line-height: 1.5;
+        }
+
+        /* Cartão de função na lista */
+        .fn-card {
+            background: var(--bg-card);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            border-radius: var(--radius-md);
+            padding: 11px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            transition: border-color 0.18s ease, background 0.18s ease, transform 0.15s ease;
+        }
+
+        .fn-card:hover {
+            background: var(--bg-card-hover);
+            border-color: rgba(56, 189, 248, 0.36);
+        }
+
+        .fn-card-top {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+        }
+
+        .fn-mini-circle {
+            width: 44px;
+            height: 44px;
+            min-width: 44px;
+            border-radius: 50%;
+            background: #080d1a;
+            border: 2.5px solid var(--fn-color, #00f0ff);
+            box-shadow: 0 0 12px color-mix(in srgb, var(--fn-color, #00f0ff) 45%, transparent);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: var(--font-mono);
+            font-weight: 800;
+            font-size: 11px;
+            color: #ffffff;
+            text-align: center;
+            padding: 3px;
+            overflow: hidden;
+            word-break: break-word;
+            line-height: 1.05;
+        }
+
+        .fn-meta {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .fn-name {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .fn-stats-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 4px;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            color: var(--text-secondary);
+        }
+
+        .fn-card-actions {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            padding-top: 8px;
+            border-top: 1px solid rgba(148, 163, 184, 0.1);
+        }
+
+        .slot-buttons {
+            display: flex;
+            gap: 6px;
+        }
+
+        .btn-slot {
+            padding: 5px 10px;
+            border-radius: 7px;
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            background: rgba(6, 10, 19, 0.7);
+            color: var(--text-secondary);
+            font-family: var(--font-mono);
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .btn-slot:hover {
+            border-color: var(--accent-cyan);
+            color: #ffffff;
+        }
+
+        .btn-slot.active-p1 {
+            background: rgba(0, 240, 255, 0.22);
+            border-color: var(--accent-cyan);
+            color: var(--accent-cyan);
+            box-shadow: 0 0 10px rgba(0, 240, 255, 0.24);
+        }
+
+        .btn-slot.active-p2 {
+            background: rgba(255, 42, 133, 0.22);
+            border-color: var(--accent-magenta);
+            color: #ff6ba9;
+            box-shadow: 0 0 10px rgba(255, 42, 133, 0.24);
+        }
+
+        .icon-actions {
+            display: flex;
+            gap: 4px;
+        }
+
+        .btn-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 7px;
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            background: rgba(6, 10, 19, 0.65);
+            color: var(--text-secondary);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            transition: all 0.15s ease;
+        }
+
+        .btn-icon:hover {
+            color: #ffffff;
+            border-color: rgba(56, 189, 248, 0.5);
+            background: rgba(56, 189, 248, 0.12);
+        }
+
+        .btn-icon.danger:hover {
+            color: #ff7b88;
+            border-color: rgba(255, 71, 87, 0.6);
+            background: rgba(255, 71, 87, 0.14);
+        }
+
+        /* Rodapé do painel lateral (persistência) */
+        .sidebar-footer {
+            padding: 12px 14px;
+            border-top: 1px solid var(--border-subtle);
+            background: rgba(6, 10, 19, 0.75);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .storage-indicator {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 11px;
+            color: var(--text-secondary);
+        }
+
+        .storage-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--accent-green);
+            box-shadow: 0 0 8px var(--accent-green);
+        }
+
+        .json-buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .btn-secondary {
+            padding: 8px 10px;
+            border-radius: var(--radius-sm);
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            background: rgba(17, 27, 48, 0.85);
+            color: var(--text-primary);
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            transition: all 0.15s ease;
+        }
+
+        .btn-secondary:hover {
+            border-color: var(--border-strong);
+            background: rgba(25, 39, 68, 0.95);
+        }
+
+        /* =====================================================================
+           ÁREA PRINCIPAL DIREITA — HUD, ARENA CARTESIANA, CONTROLES E LOG
+           ===================================================================== */
+        .main-stage {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            min-width: 0;
+        }
+
+        /* HUD Superior */
+        .hud-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+
+        .hud-card {
+            background: linear-gradient(180deg, rgba(13, 20, 36, 0.92), rgba(9, 14, 26, 0.95));
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+            padding: 12px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .hud-card.p1 {
+            border-left: 3px solid var(--accent-cyan);
+        }
+
+        .hud-card.p2 {
+            border-right: 3px solid var(--accent-magenta);
+        }
+
+        .hud-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .hud-identity {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            min-width: 0;
+        }
+
+        .hud-slot-tag {
+            font-family: var(--font-mono);
+            font-size: 10px;
+            font-weight: 800;
+            padding: 2px 6px;
+            border-radius: 5px;
+            background: rgba(0, 240, 255, 0.14);
+            color: var(--accent-cyan);
+            border: 1px solid rgba(0, 240, 255, 0.35);
+        }
+
+        .hud-card.p2 .hud-slot-tag {
+            background: rgba(255, 42, 133, 0.14);
+            color: #ff6ba9;
+            border-color: rgba(255, 42, 133, 0.35);
+        }
+
+        .hud-expr {
+            font-family: var(--font-mono);
+            font-size: 14px;
+            font-weight: 800;
+            color: #ffffff;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .hud-name {
+            font-size: 12px;
+            color: var(--text-secondary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .hud-hp-values {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-family: var(--font-mono);
+            font-size: 12px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        .shield-badge {
+            display: none;
+            padding: 2px 6px;
+            border-radius: 999px;
+            background: rgba(56, 189, 248, 0.2);
+            border: 1px solid rgba(56, 189, 248, 0.65);
+            color: #7dd3fc;
+            font-size: 11px;
+        }
+
+        .shield-badge.visible {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+        }
+
+        .bar-track {
+            width: 100%;
+            height: 12px;
+            background: #050811;
+            border-radius: 999px;
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .bar-delay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            height: 100%;
+            background: rgba(255, 214, 102, 0.85);
+            border-radius: 999px;
+            transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .bar-fill {
+            position: absolute;
+            top: 0;
+            left: 0;
+            height: 100%;
+            border-radius: 999px;
+            transition: width 0.1s linear;
+        }
+
+        .hud-cd-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .cd-track {
+            flex: 1;
+            height: 6px;
+            background: #050811;
+            border-radius: 999px;
+            overflow: hidden;
+        }
+
+        .cd-fill {
+            height: 100%;
+            border-radius: 999px;
+            transition: width 0.08s linear;
+        }
+
+        .cd-text {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            color: var(--text-secondary);
+            min-width: 64px;
+            text-align: right;
+        }
+
+        /* Container do Canvas */
+        .arena-container {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 16 / 10.5;
+            min-height: 360px;
+            max-height: 62vh;
+            background: #050914;
+            border-radius: var(--radius-lg);
+            border: 1px solid var(--border-strong);
+            box-shadow: 0 0 36px rgba(0, 240, 255, 0.12), inset 0 0 28px rgba(0, 0, 0, 0.75);
+            overflow: hidden;
+        }
+
+        #arenaCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        /* Sobreposições no Canvas (Sem lutadores / Vitória) */
+        .canvas-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(7, 11, 20, 0.82);
+            backdrop-filter: blur(6px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 24px;
+            z-index: 10;
+            gap: 12px;
+        }
+
+        .canvas-overlay.hidden {
+            display: none;
+        }
+
+        .overlay-badge {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: var(--accent-cyan);
+            padding: 4px 12px;
+            border-radius: 999px;
+            background: rgba(0, 240, 255, 0.12);
+            border: 1px solid rgba(0, 240, 255, 0.35);
+        }
+
+        .overlay-title {
+            font-size: 24px;
+            font-weight: 800;
+            color: #ffffff;
+        }
+
+        .overlay-desc {
+            font-size: 14px;
+            color: var(--text-secondary);
+            max-width: 440px;
+            line-height: 1.55;
+        }
+
+        .winner-circle {
+            width: 84px;
+            height: 84px;
+            border-radius: 50%;
+            background: #080d1a;
+            border: 3px solid var(--accent-cyan);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: var(--font-mono);
+            font-weight: 800;
+            font-size: 20px;
+            color: #ffffff;
+            margin-bottom: 4px;
+        }
+
+        .btn-primary {
+            padding: 10px 20px;
+            border-radius: var(--radius-md);
+            border: none;
+            background: linear-gradient(135deg, #00f0ff, #0ea5e9);
+            color: #04101a;
+            font-size: 14px;
+            font-weight: 800;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            box-shadow: 0 0 20px rgba(0, 240, 255, 0.28);
+            transition: transform 0.15s ease, filter 0.15s ease;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-1px);
+            filter: brightness(1.08);
+        }
+
+        .btn-primary:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* Barra de Controles abaixo do Canvas */
+        .controls-bar {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+            padding: 10px 12px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .controls-group {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .speed-group {
+            display: inline-flex;
+            background: var(--bg-input);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-sm);
+            padding: 3px;
+            gap: 2px;
+        }
+
+        .speed-btn {
+            padding: 5px 9px;
+            border: none;
+            border-radius: 6px;
+            background: transparent;
+            color: var(--text-secondary);
+            font-family: var(--font-mono);
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .speed-btn.active {
+            background: rgba(0, 240, 255, 0.2);
+            color: var(--accent-cyan);
+        }
+
+        .btn-toggle {
+            padding: 7px 12px;
+            border-radius: var(--radius-sm);
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            background: rgba(6, 10, 19, 0.8);
+            color: var(--text-primary);
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.15s ease;
+        }
+
+        .btn-toggle.manual-on {
+            border-color: var(--accent-yellow);
+            color: var(--accent-yellow);
+            background: rgba(255, 230, 0, 0.1);
+        }
+
+        .manual-triggers {
+            display: none;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .manual-triggers.visible {
+            display: inline-flex;
+        }
+
+        .btn-cast {
+            padding: 6px 10px;
+            border-radius: 7px;
+            border: 1px solid var(--accent-cyan);
+            background: rgba(0, 240, 255, 0.14);
+            color: var(--accent-cyan);
+            font-family: var(--font-mono);
+            font-size: 11px;
+            font-weight: 800;
+            cursor: pointer;
+        }
+
+        .btn-cast.p2 {
+            border-color: var(--accent-magenta);
+            background: rgba(255, 42, 133, 0.14);
+            color: #ff6ba9;
+        }
+
+        /* Console / Log de Combate Colapsável */
+        .console-panel {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+            overflow: hidden;
+        }
+
+        .console-header {
+            padding: 9px 14px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            cursor: pointer;
+            background: rgba(6, 10, 19, 0.65);
+            user-select: none;
+        }
+
+        .console-title {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: var(--text-secondary);
+        }
+
+        .console-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .console-mini-btn {
+            padding: 3px 8px;
+            border-radius: 6px;
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 11px;
+            cursor: pointer;
+        }
+
+        .console-mini-btn:hover {
+            color: #ffffff;
+            border-color: var(--border-strong);
+        }
+
+        .console-body {
+            height: 132px;
+            overflow-y: auto;
+            padding: 8px 12px;
+            font-family: var(--font-mono);
+            font-size: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            background: #060a13;
+        }
+
+        .console-panel.collapsed .console-body {
+            display: none;
+        }
+
+        .log-line {
+            padding: 4px 8px;
+            border-radius: 6px;
+            background: rgba(17, 27, 48, 0.55);
+            color: #cbd5e1;
+            line-height: 1.4;
+            word-break: break-word;
+        }
+
+        .log-line.error {
+            background: rgba(255, 71, 87, 0.14);
+            border-left: 3px solid var(--danger);
+            color: #ffb3ba;
+        }
+
+        .log-line.power {
+            border-left: 3px solid var(--accent-cyan);
+        }
+
+        .log-time {
+            color: var(--text-muted);
+            margin-right: 6px;
+            font-size: 11px;
+        }
+
+        /* =====================================================================
+           MODAL DO BOTÃO "+" (CRIADOR E EDITOR DE FUNÇÕES)
+           ===================================================================== */
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(3, 6, 14, 0.84);
+            backdrop-filter: blur(8px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            z-index: 100;
+        }
+
+        .modal-backdrop.open {
+            display: flex;
+        }
+
+        .modal-box {
+            width: 100%;
+            max-width: 1160px;
+            max-height: 92vh;
+            background: linear-gradient(180deg, #0f172a, #090f1e);
+            border: 1px solid var(--border-strong);
+            border-radius: var(--radius-lg);
+            box-shadow: 0 24px 70px rgba(0, 0, 0, 0.75), 0 0 40px rgba(0, 240, 255, 0.14);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .modal-box.small {
+            max-width: 460px;
+        }
+
+        .modal-header {
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border-subtle);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(6, 10, 19, 0.7);
+        }
+
+        .modal-header h2 {
+            font-size: 17px;
+            font-weight: 800;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .btn-close {
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            border: 1px solid rgba(148, 163, 184, 0.24);
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 18px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .btn-close:hover {
+            color: #ffffff;
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+        /* Abas mobile dentro do modal */
+        .modal-tabs {
+            display: none;
+            border-bottom: 1px solid var(--border-subtle);
+            background: rgba(6, 10, 19, 0.6);
+        }
+
+        .modal-tab-btn {
+            flex: 1;
+            padding: 11px;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+        }
+
+        .modal-tab-btn.active {
+            color: var(--accent-cyan);
+            border-bottom-color: var(--accent-cyan);
+            background: rgba(0, 240, 255, 0.06);
+        }
+
+        .modal-body-grid {
+            display: grid;
+            grid-template-columns: 1.15fr 0.85fr;
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        .modal-col-left {
+            padding: 18px 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            border-right: 1px solid var(--border-subtle);
+        }
+
+        .modal-col-right {
+            padding: 16px 18px;
+            overflow-y: auto;
+            background: rgba(5, 9, 18, 0.7);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        /* Prévia ao vivo do círculo neon */
+        .preview-row {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            background: rgba(6, 10, 19, 0.72);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+            padding: 12px 14px;
+        }
+
+        .live-circle-stage {
+            width: 84px;
+            height: 84px;
+            min-width: 84px;
+            border-radius: var(--radius-md);
+            background-color: #050914;
+            background-image:
+                linear-gradient(rgba(56, 189, 248, 0.1) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(56, 189, 248, 0.1) 1px, transparent 1px);
+            background-size: 16px 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid rgba(56, 189, 248, 0.22);
+        }
+
+        .live-circle-preview {
+            width: 64px;
+            height: 64px;
+            border-radius: 50%;
+            background: #0a1020;
+            border: 3px solid var(--accent-cyan);
+            box-shadow: 0 0 18px rgba(0, 240, 255, 0.55);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: var(--font-mono);
+            font-weight: 800;
+            font-size: 13px;
+            color: #ffffff;
+            text-align: center;
+            padding: 4px;
+            word-break: break-word;
+            line-height: 1.05;
+            transition: all 0.15s ease;
+        }
+
+        .preview-inputs {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .field {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .field label {
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+
+        .field input[type="text"],
+        .field input[type="number"] {
+            width: 100%;
+            padding: 9px 11px;
+            border-radius: var(--radius-sm);
+            border: 1px solid rgba(148, 163, 184, 0.24);
+            background: var(--bg-input);
+            color: #ffffff;
+            font-size: 13px;
+            outline: none;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .field input.mono {
+            font-family: var(--font-mono);
+        }
+
+        .field input:focus,
+        .code-editor:focus {
+            border-color: var(--accent-cyan);
+            box-shadow: 0 0 0 2px rgba(0, 240, 255, 0.16);
+        }
+
+        /* Cores neon */
+        .color-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .color-picker-wrap {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 8px;
+            border-radius: var(--radius-sm);
+            background: var(--bg-input);
+            border: 1px solid rgba(148, 163, 184, 0.24);
+            font-family: var(--font-mono);
+            font-size: 12px;
+        }
+
+        .color-picker-wrap input[type="color"] {
+            width: 24px;
+            height: 24px;
+            border: none;
+            background: transparent;
+            cursor: pointer;
+        }
+
+        .swatch-btn {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            cursor: pointer;
+            transition: transform 0.14s ease, border-color 0.14s ease;
+        }
+
+        .swatch-btn:hover {
+            transform: scale(1.12);
+            border-color: #ffffff;
+        }
+
+        /* Grade de atributos numéricos */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 8px;
+        }
+
+        /* Editor de Código JS */
+        .editor-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .code-editor {
+            width: 100%;
+            min-height: 210px;
+            padding: 12px 14px;
+            border-radius: var(--radius-md);
+            border: 1px solid rgba(56, 189, 248, 0.28);
+            background: #04070f;
+            color: #e2f1ff;
+            font-family: var(--font-mono);
+            font-size: 13px;
+            line-height: 1.55;
+            resize: vertical;
+            outline: none;
+            tab-size: 2;
+        }
+
+        .syntax-feedback {
+            font-family: var(--font-mono);
+            font-size: 12px;
+            padding: 8px 11px;
+            border-radius: var(--radius-sm);
+            display: none;
+        }
+
+        .syntax-feedback.ok {
+            display: block;
+            background: rgba(0, 255, 136, 0.12);
+            border: 1px solid rgba(0, 255, 136, 0.4);
+            color: #6ee7b7;
+        }
+
+        .syntax-feedback.err {
+            display: block;
+            background: rgba(255, 71, 87, 0.14);
+            border: 1px solid rgba(255, 71, 87, 0.5);
+            color: #fda4af;
+        }
+
+        /* Colinha da API (Coluna Direita) */
+        .api-heading {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .api-heading h3 {
+            font-size: 13px;
+            font-weight: 800;
+            color: var(--accent-cyan);
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+        }
+
+        .api-tip {
+            font-size: 11px;
+            color: var(--text-secondary);
+        }
+
+        .api-section {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .api-section-title {
+            font-family: var(--font-mono);
+            font-size: 12px;
+            font-weight: 800;
+            color: #ffffff;
+            padding: 4px 8px;
+            border-radius: 6px;
+            background: rgba(56, 189, 248, 0.12);
+            border-left: 3px solid var(--accent-cyan);
+        }
+
+        .api-section-title.enemy {
+            background: rgba(255, 42, 133, 0.12);
+            border-left-color: var(--accent-magenta);
+        }
+
+        .api-section-title.arena {
+            background: rgba(168, 85, 247, 0.14);
+            border-left-color: var(--accent-purple);
+        }
+
+        .api-item {
+            text-align: left;
+            width: 100%;
+            padding: 7px 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(148, 163, 184, 0.14);
+            background: rgba(13, 20, 36, 0.85);
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            transition: border-color 0.14s ease, background 0.14s ease, transform 0.1s ease;
+        }
+
+        .api-item:hover {
+            border-color: var(--accent-cyan);
+            background: rgba(20, 33, 59, 0.95);
+            transform: translateX(2px);
+        }
+
+        .api-code {
+            font-family: var(--font-mono);
+            font-size: 11.5px;
+            font-weight: 700;
+            color: #7dd3fc;
+            word-break: break-word;
+        }
+
+        .api-desc {
+            font-size: 11px;
+            color: var(--text-secondary);
+            line-height: 1.35;
+        }
+
+        .api-props-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+        }
+
+        .api-chip {
+            padding: 4px 8px;
+            border-radius: 6px;
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            background: rgba(13, 20, 36, 0.9);
+            color: #cbd5e1;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            cursor: pointer;
+            transition: all 0.14s ease;
+        }
+
+        .api-chip:hover {
+            border-color: var(--accent-cyan);
+            color: var(--accent-cyan);
+        }
+
+        .modal-footer {
+            padding: 14px 20px;
+            border-top: 1px solid var(--border-subtle);
+            background: rgba(6, 10, 19, 0.85);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .footer-right {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        /* Toast de notificação discreta */
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            padding: 10px 16px;
+            border-radius: var(--radius-md);
+            background: rgba(13, 20, 36, 0.96);
+            border: 1px solid var(--accent-cyan);
+            color: #ffffff;
+            font-size: 13px;
+            font-weight: 600;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+            opacity: 0;
+            transform: translateY(10px);
+            pointer-events: none;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+            z-index: 250;
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* =====================================================================
+           RESPONSIVIDADE
+           ===================================================================== */
+        @media (max-width: 1060px) {
+            .app-shell {
+                grid-template-columns: 1fr;
+            }
+            .sidebar {
+                position: static;
+                max-height: none;
+            }
+            .roster-list {
+                max-height: 290px;
+            }
+        }
+
+        @media (max-width: 860px) {
+            .modal-tabs {
+                display: flex;
+            }
+            .modal-body-grid {
+                grid-template-columns: 1fr;
+            }
+            .modal-col-left {
+                border-right: none;
+            }
+            .modal-col-left.tab-hidden,
+            .modal-col-right.tab-hidden {
+                display: none;
+            }
+            .stats-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            .preview-inputs {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 640px) {
+            .hud-grid {
+                grid-template-columns: 1fr;
+            }
+            .arena-container {
+                aspect-ratio: 4 / 3;
+                min-height: 300px;
+            }
+            .preview-row {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .live-circle-stage {
+                align-self: center;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="app-shell">
+        <!-- =================================================================
+             1. PAINEL LATERAL ESQUERDO — BIBLIOTECA DE FUNÇÕES
+             ================================================================= -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div class="brand-row">
+                    <div class="brand-title">
+                        <div class="brand-icon">f(x)</div>
+                        <div>
+                            <h1>Funções</h1>
+                            <span>Batalha de Funções — Sandbox</span>
+                        </div>
+                    </div>
+                    <span id="rosterCount" class="count-pill">0</span>
+                </div>
+
+                <button id="btnOpenCreator" class="btn-add-function" type="button">
+                    <span class="plus-symbol">+</span>
+                    <span>Nova Função</span>
+                </button>
+            </div>
+
+            <div id="rosterList" class="roster-list">
+                <!-- Preenchido dinamicamente pelo JS (começa vazio) -->
+            </div>
+
+            <div class="sidebar-footer">
+                <div class="storage-indicator">
+                    <span class="storage-dot"></span>
+                    <span>Salvo no navegador (localStorage)</span>
+                </div>
+                <div class="json-buttons">
+                    <button id="btnExportJson" class="btn-secondary" type="button">⬇ Exportar JSON</button>
+                    <button id="btnImportJson" class="btn-secondary" type="button">⬆ Importar JSON</button>
+                    <input id="inputImportFile" type="file" accept=".json,application/json" style="display:none">
+                </div>
+            </div>
+        </aside>
+
+        <!-- =================================================================
+             2. ÁREA PRINCIPAL DIREITA — HUD, ARENA CARTESIANA, CONTROLES E LOG
+             ================================================================= -->
+        <main class="main-stage">
+            <!-- HUD Superior -->
+            <section class="hud-grid">
+                <!-- Lutador 1 -->
+                <div class="hud-card p1">
+                    <div class="hud-top">
+                        <div class="hud-identity">
+                            <span class="hud-slot-tag">P1</span>
+                            <div style="min-width:0">
+                                <div id="hudP1Expr" class="hud-expr">Não selecionado</div>
+                                <div id="hudP1Name" class="hud-name">Escolha uma função na lista</div>
+                            </div>
+                        </div>
+                        <div class="hud-hp-values">
+                            <span id="hudP1Shield" class="shield-badge">🛡 0</span>
+                            <span id="hudP1Hp">0 / 0</span>
+                        </div>
+                    </div>
+                    <div class="bar-track">
+                        <div id="hudP1HpDelay" class="bar-delay" style="width:0%"></div>
+                        <div id="hudP1HpBar" class="bar-fill" style="width:0%; background:#00f0ff"></div>
+                    </div>
+                    <div class="hud-cd-row">
+                        <div class="cd-track">
+                            <div id="hudP1CdBar" class="cd-fill" style="width:0%; background:#00f0ff"></div>
+                        </div>
+                        <span id="hudP1CdText" class="cd-text">Poder --</span>
+                    </div>
+                </div>
+
+                <!-- Lutador 2 -->
+                <div class="hud-card p2">
+                    <div class="hud-top">
+                        <div class="hud-identity">
+                            <span class="hud-slot-tag">P2</span>
+                            <div style="min-width:0">
+                                <div id="hudP2Expr" class="hud-expr">Não selecionado</div>
+                                <div id="hudP2Name" class="hud-name">Escolha uma função na lista</div>
+                            </div>
+                        </div>
+                        <div class="hud-hp-values">
+                            <span id="hudP2Shield" class="shield-badge">🛡 0</span>
+                            <span id="hudP2Hp">0 / 0</span>
+                        </div>
+                    </div>
+                    <div class="bar-track">
+                        <div id="hudP2HpDelay" class="bar-delay" style="width:0%"></div>
+                        <div id="hudP2HpBar" class="bar-fill" style="width:0%; background:#ff2a85"></div>
+                    </div>
+                    <div class="hud-cd-row">
+                        <div class="cd-track">
+                            <div id="hudP2CdBar" class="cd-fill" style="width:0%; background:#ff2a85"></div>
+                        </div>
+                        <span id="hudP2CdText" class="cd-text">Poder --</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Arena Cartesiana -->
+            <section id="arenaContainer" class="arena-container">
+                <canvas id="arenaCanvas"></canvas>
+
+                <!-- Sobreposição quando P1 ou P2 não está selecionado -->
+                <div id="setupOverlay" class="canvas-overlay">
+                    <span class="overlay-badge">Arena Cartesiana Pronta</span>
+                    <h2 class="overlay-title">Crie suas funções para batalhar</h2>
+                    <p class="overlay-desc">
+                        Clique no botão <strong>"+" (Nova Função)</strong> no painel à esquerda para criar suas próprias funções e programar seus poderes em JavaScript. Depois, atribua <strong>P1</strong> e <strong>P2</strong>.
+                    </p>
+                    <button id="btnOverlayCreate" class="btn-primary" type="button">+ Criar Primeira Função</button>
+                </div>
+
+                <!-- Sobreposição de Vitória -->
+                <div id="victoryOverlay" class="canvas-overlay hidden">
+                    <span class="overlay-badge">Fim de Batalha</span>
+                    <div id="winnerCircle" class="winner-circle">f(x)</div>
+                    <h2 id="winnerTitle" class="overlay-title">Vitória!</h2>
+                    <p id="winnerSubtitle" class="overlay-desc">Dominou o plano cartesiano.</p>
+                    <button id="btnRematch" class="btn-primary" type="button">⚔️ Revanche</button>
+                </div>
+            </section>
+
+            <!-- Barra de Controles -->
+            <section class="controls-bar">
+                <div class="controls-group">
+                    <button id="btnPlayPause" class="btn-primary" type="button" disabled>▶ Iniciar</button>
+                    <button id="btnReset" class="btn-secondary" type="button">↺ Reiniciar</button>
+
+                    <div class="speed-group" aria-label="Velocidade da simulação">
+                        <button class="speed-btn" data-speed="0.5" type="button">0.5x</button>
+                        <button class="speed-btn active" data-speed="1" type="button">1x</button>
+                        <button class="speed-btn" data-speed="1.5" type="button">1.5x</button>
+                        <button class="speed-btn" data-speed="2" type="button">2x</button>
+                    </div>
+                </div>
+
+                <div class="controls-group">
+                    <button id="btnPowerMode" class="btn-toggle" type="button" title="Alternar entre disparo automático e manual pelas teclas Q e P">
+                        ⚡ Poder: Automático
+                    </button>
+
+                    <div id="manualTriggers" class="manual-triggers">
+                        <button id="btnCastP1" class="btn-cast" type="button">P1 [Q]</button>
+                        <button id="btnCastP2" class="btn-cast p2" type="button">P2 [P]</button>
+                    </div>
+
+                    <button id="btnSound" class="btn-toggle" type="button">🔊 Som</button>
+                </div>
+            </section>
+
+            <!-- Console / Log de Combate -->
+            <section id="consolePanel" class="console-panel">
+                <div id="consoleHeader" class="console-header">
+                    <div class="console-title">
+                        <span>▸</span>
+                        <span>Console / Log de Combate</span>
+                    </div>
+                    <div class="console-actions">
+                        <button id="btnClearLog" class="console-mini-btn" type="button">Limpar</button>
+                        <button id="btnToggleConsole" class="console-mini-btn" type="button">Recolher</button>
+                    </div>
+                </div>
+                <div id="consoleBody" class="console-body"></div>
+            </section>
+        </main>
+    </div>
+
+    <!-- =====================================================================
+         MODAL DO CRIADOR / EDITOR DE FUNÇÕES ("+")
+         ===================================================================== -->
+    <div id="editorModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="editorModalTitle">
+        <div class="modal-box">
+            <div class="modal-header">
+                <h2 id="editorModalTitle">✨ Nova Função</h2>
+                <button id="btnCloseEditor" class="btn-close" type="button" aria-label="Fechar">×</button>
+            </div>
+
+            <!-- Abas visíveis apenas em telas estreitas -->
+            <div class="modal-tabs">
+                <button class="modal-tab-btn active" data-tab="config" type="button">Configurações &amp; Código</button>
+                <button class="modal-tab-btn" data-tab="api" type="button">Colinha da API</button>
+            </div>
+
+            <div class="modal-body-grid">
+                <!-- Coluna Esquerda: Configurações + Editor JS -->
+                <div id="modalColLeft" class="modal-col-left">
+                    <div class="preview-row">
+                        <div class="live-circle-stage">
+                            <div id="livePreviewCircle" class="live-circle-preview">f(x)</div>
+                        </div>
+                        <div class="preview-inputs">
+                            <div class="field">
+                                <label for="inputExpr">Expressão no Círculo</label>
+                                <input id="inputExpr" class="mono" type="text" placeholder="Ex: f(x) = x², sen(x), e^x" maxlength="20">
+                            </div>
+                            <div class="field">
+                                <label for="inputName">Nome da Função</label>
+                                <input id="inputName" type="text" placeholder="Ex: Parábola" maxlength="32">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label>Cor Neon</label>
+                        <div class="color-row">
+                            <div class="color-picker-wrap">
+                                <input id="inputColor" type="color" value="#00f0ff">
+                                <span id="colorHexLabel">#00f0ff</span>
+                            </div>
+                            <button class="swatch-btn" data-color="#00f0ff" style="background:#00f0ff" title="Ciano" type="button"></button>
+                            <button class="swatch-btn" data-color="#ff2a85" style="background:#ff2a85" title="Magenta" type="button"></button>
+                            <button class="swatch-btn" data-color="#00ff88" style="background:#00ff88" title="Verde" type="button"></button>
+                            <button class="swatch-btn" data-color="#ffe600" style="background:#ffe600" title="Amarelo" type="button"></button>
+                            <button class="swatch-btn" data-color="#ff7b00" style="background:#ff7b00" title="Laranja" type="button"></button>
+                            <button class="swatch-btn" data-color="#a855f7" style="background:#a855f7" title="Roxo" type="button"></button>
+                        </div>
+                    </div>
+
+                    <div class="stats-grid">
+                        <div class="field">
+                            <label for="inputHp">Vida (HP)</label>
+                            <input id="inputHp" class="mono" type="number" min="10" max="5000" step="5" value="100">
+                        </div>
+                        <div class="field">
+                            <label for="inputSpeed">Velocidade</label>
+                            <input id="inputSpeed" class="mono" type="number" min="40" max="900" step="10" value="220">
+                        </div>
+                        <div class="field">
+                            <label for="inputRadius">Raio (px)</label>
+                            <input id="inputRadius" class="mono" type="number" min="16" max="75" step="1" value="34">
+                        </div>
+                        <div class="field">
+                            <label for="inputCollisionDmg">Dano Colisão</label>
+                            <input id="inputCollisionDmg" class="mono" type="number" min="0" max="500" step="1" value="8">
+                        </div>
+                        <div class="field">
+                            <label for="inputCooldown">Cooldown (s)</label>
+                            <input id="inputCooldown" class="mono" type="number" min="0.3" max="60" step="0.1" value="3.5">
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <div class="editor-header">
+                            <label for="inputCode">Código JavaScript do Poder</label>
+                            <button id="btnValidateSyntax" class="btn-secondary" type="button" style="padding:5px 10px; font-size:11px;">✓ Validar Sintaxe</button>
+                        </div>
+                        <textarea
+                            id="inputCode"
+                            class="code-editor"
+                            spellcheck="false"
+                            placeholder="// Escreva o código do poder usando: eu, inimigo, arena&#10;// Clique nos comandos na Colinha ao lado para inserir no editor!"
+                        ></textarea>
+                        <div id="syntaxFeedback" class="syntax-feedback"></div>
+                    </div>
+                </div>
+
+                <!-- Coluna Direita: Colinha Interativa da API -->
+                <div id="modalColRight" class="modal-col-right tab-hidden">
+                    <div class="api-heading">
+                        <h3>📘 Colinha da API do Poder</h3>
+                        <span class="api-tip">Clique para inserir</span>
+                    </div>
+                    <div id="apiReferenceList" style="display:flex; flex-direction:column; gap:12px;">
+                        <!-- Preenchido via JS para garantir inserção exata no cursor -->
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <span style="font-size:12px; color:var(--text-secondary);">Dica: use <code style="font-family:var(--font-mono); color:var(--accent-cyan);">Tab</code> para identar o código.</span>
+                <div class="footer-right">
+                    <button id="btnCancelEditor" class="btn-secondary" type="button">Cancelar</button>
+                    <button id="btnSaveFunction" class="btn-primary" type="button">💾 Salvar Função</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         MODAL AUXILIAR (CONFIRMAÇÃO DE EXCLUSÃO E IMPORTAÇÃO DE JSON)
+         ===================================================================== -->
+    <div id="dialogModal" class="modal-backdrop" role="dialog" aria-modal="true">
+        <div class="modal-box small">
+            <div class="modal-header">
+                <h2 id="dialogTitle">Confirmar</h2>
+                <button id="btnCloseDialog" class="btn-close" type="button">×</button>
+            </div>
+            <div style="padding: 18px 20px; font-size: 14px; color: var(--text-secondary); line-height: 1.55;" id="dialogMessage"></div>
+            <div class="modal-footer" style="justify-content: flex-end;" id="dialogActions"></div>
+        </div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+
+    <!-- =====================================================================
+         LÓGICA COMPLETA DO SANDBOX (MOTOR FÍSICO, API, ÁUDIO, STORAGE E UI)
+         ===================================================================== -->
+    <script>
+    (() => {
+        'use strict';
+
+        /* =====================================================================
+           1. CONSTANTES, STORAGE E ESTADO GLOBAL
+           ===================================================================== */
+        const STORAGE_ROSTER_KEY = 'batalha_funcoes_v2_roster';
+        const STORAGE_SELECTION_KEY = 'batalha_funcoes_v2_selection';
+
+        // Resolução lógica da arena cartesiana (escalada com nitidez no canvas)
+        const ARENA_W = 800;
+        const ARENA_H = 525;
+
+        let roster = []; // Começa SEMPRE vazio caso não exista nada no localStorage
+        let selection = { p1Id: null, p2Id: null };
+        let editingId = null;
+
+        // Estado da simulação
+        let fighters = [null, null];
+        let projectiles = [];
+        let shockwaves = [];
+        let zones = [];
+        let orbits = [];
+        let particles = [];
+        let floatingTexts = [];
+
+        let isRunning = false;
+        let isGameOver = false;
+        let simSpeed = 1;
+        let manualPowerMode = false;
+        let lastFrameTime = 0;
+        let screenShake = 0;
+
+        /* =====================================================================
+           2. REFERÊNCIA INTERATIVA DA API (COLINHA CLICÁVEL)
+           ===================================================================== */
+        const API_SECTIONS = [
+            {
+                title: 'Objeto eu (quem ativa o poder)',
+                styleClass: '',
+                props: ['eu.x', 'eu.y', 'eu.vx', 'eu.vy', 'eu.hp', 'eu.maxHp', 'eu.raio', 'eu.escudo', 'eu.cor'],
+                methods: [
+                    { code: 'eu.curar(15);', desc: 'Recupera pontos de vida (HP).' },
+                    { code: 'eu.ganharEscudo(20);', desc: 'Adiciona escudo absorvedor de dano.' },
+                    { code: 'eu.impulso(420);', desc: 'Dash rápido na direção do inimigo.' },
+                    { code: 'eu.impulsoAleatorio(380);', desc: 'Dash em direção aleatória.' },
+                    { code: 'eu.teletransportar();', desc: 'Teletransporta para (x, y) ou ponto aleatório seguro se vazio.' },
+                    { code: 'eu.multiplicarVelocidade(1.6, 3);', desc: 'Multiplica a velocidade por um fator durante N segundos.' },
+                    { code: 'eu.alterarTamanho(1.4, 3);', desc: 'Altera temporariamente o raio do círculo.' },
+                    { code: 'eu.invencivel(2);', desc: 'Imunidade temporária a todo dano por N segundos.' }
+                ]
+            },
+            {
+                title: 'Objeto inimigo (oponente)',
+                styleClass: 'enemy',
+                props: ['inimigo.x', 'inimigo.y', 'inimigo.vx', 'inimigo.vy', 'inimigo.hp', 'inimigo.maxHp'],
+                methods: [
+                    { code: 'inimigo.receberDano(12);', desc: 'Causa dano direto ao inimigo.' },
+                    { code: 'inimigo.empurrar(380);', desc: 'Afasta o inimigo para longe de você.' },
+                    { code: 'inimigo.puxar(340);', desc: 'Atrai o inimigo na sua direção.' },
+                    { code: 'inimigo.congelar(2);', desc: 'Imobiliza o inimigo por N segundos.' },
+                    { code: 'inimigo.inverterDirecao();', desc: 'Inverte o vetor de movimento (vx, vy) do inimigo.' }
+                ]
+            },
+            {
+                title: 'Objeto arena (campo e efeitos)',
+                styleClass: 'arena',
+                props: ['arena.largura', 'arena.altura', 'arena.distancia()'],
+                methods: [
+                    {
+                        code: 'arena.atirarProjetil({ dano: 12, velocidade: 420, raio: 7, teleguiado: false, cor: eu.cor });',
+                        desc: 'Dispara um projétil na direção do inimigo (pode ser teleguiado).'
+                    },
+                    {
+                        code: 'arena.dispararRajada(5, { dano: 7, velocidade: 380, abertura: 0.8 });',
+                        desc: 'Dispara vários projéteis em leque mirando o inimigo.'
+                    },
+                    {
+                        code: 'arena.dispararCircular(8, { dano: 8, velocidade: 320 });',
+                        desc: 'Dispara projéteis em 360° a partir de você.'
+                    },
+                    {
+                        code: 'arena.criarOndaChoque({ raioMax: 180, dano: 14, empurrao: 380 });',
+                        desc: 'Cria um anel expansivo em volta de eu que causa dano e empurra.'
+                    },
+                    {
+                        code: 'arena.criarZona({ x: inimigo.x, y: inimigo.y, raio: 70, duracao: 4, danoPorSegundo: 10 });',
+                        desc: 'Cria uma área persistente no plano que causa dano contínuo.'
+                    },
+                    {
+                        code: 'arena.criarOrbita({ quantidade: 3, raioOrbita: 65, duracao: 5, dano: 10 });',
+                        desc: 'Cria esferas que orbitam eu e ferem o inimigo ao tocar.'
+                    },
+                    {
+                        code: 'arena.particulas(eu.x, eu.y, eu.cor, 20);',
+                        desc: 'Gera uma explosão visual de partículas em (x, y).'
+                    },
+                    {
+                        code: 'arena.log("Poder ativado!");',
+                        desc: 'Escreve uma mensagem personalizada no log de combate.'
+                    },
+                    {
+                        code: 'arena.som(520, 0.18);',
+                        desc: 'Toca um efeito sonoro sintético (frequência Hz, duração s).'
+                    }
+                ]
+            }
+        ];
+
+        /* =====================================================================
+           3. MOTOR DE ÁUDIO SINTÉTICO (WEB AUDIO API)
+           ===================================================================== */
+        class SoundSynth {
+            constructor() {
+                this.enabled = true;
+                this.ctx = null;
+            }
+            ensure() {
+                if (!this.ctx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) this.ctx = new AC();
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume().catch(() => {});
+                }
+            }
+            tone(freq = 440, dur = 0.14, type = 'sine', vol = 0.07, endFreq = null) {
+                if (!this.enabled) return;
+                const safeFreq = clamp(Number(freq) || 440, 60, 2400);
+                const safeDur = clamp(Number(dur) || 0.14, 0.02, 1.5);
+                try {
+                    this.ensure();
+                    if (!this.ctx) return;
+                    const now = this.ctx.currentTime;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = type;
+                    osc.frequency.setValueAtTime(safeFreq, now);
+                    if (endFreq) {
+                        osc.frequency.exponentialRampToValueAtTime(clamp(endFreq, 40, 3000), now + safeDur);
+                    }
+                    gain.gain.setValueAtTime(vol, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + safeDur);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + safeDur);
+                } catch (_) {
+                    // Ignora falhas de autoplay
+                }
+            }
+            bounce()  { this.tone(240, 0.06, 'triangle', 0.045, 160); }
+            collide() { this.tone(155, 0.14, 'sawtooth', 0.08, 70); }
+            power()   { this.tone(420, 0.18, 'sine', 0.07, 760); }
+            hit()     { this.tone(200, 0.09, 'square', 0.05, 110); }
+            heal()    { this.tone(520, 0.15, 'sine', 0.055, 700); }
+            victory() {
+                if (!this.enabled) return;
+                setTimeout(() => this.tone(440, 0.18, 'triangle', 0.08), 0);
+                setTimeout(() => this.tone(554, 0.18, 'triangle', 0.08), 140);
+                setTimeout(() => this.tone(659, 0.34, 'triangle', 0.10), 280);
+            }
+        }
+
+        const sound = new SoundSynth();
+
+        /* =====================================================================
+           4. UTILITÁRIOS
+           ===================================================================== */
+        function clamp(val, min, max) {
+            if (!Number.isFinite(val)) return min;
+            return Math.max(min, Math.min(max, val));
+        }
+
+        function uid() {
+            return 'fn_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+        }
+
+        function showToast(msg) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.classList.add('show');
+            clearTimeout(showToast._timer);
+            showToast._timer = setTimeout(() => el.classList.remove('show'), 2300);
+        }
+
+        function addLog(message, type = 'info') {
+            const body = document.getElementById('consoleBody');
+            const now = new Date();
+            const ts = now.toTimeString().slice(0, 8);
+            const row = document.createElement('div');
+            row.className = 'log-line' + (type === 'error' ? ' error' : type === 'power' ? ' power' : '');
+
+            const timeSpan = document.createElement('span');
+            timeSpan.className = 'log-time';
+            timeSpan.textContent = `[${ts}]`;
+
+            const textSpan = document.createElement('span');
+            textSpan.textContent = message;
+
+            row.appendChild(timeSpan);
+            row.appendChild(textSpan);
+            body.prepend(row);
+
+            while (body.children.length > 60) {
+                body.removeChild(body.lastChild);
+            }
+        }
+
+        /* =====================================================================
+           5. PERSISTÊNCIA (LOCALSTORAGE + EXPORTAR / IMPORTAR JSON)
+           ===================================================================== */
+        function loadFromStorage() {
+            try {
+                const rawRoster = localStorage.getItem(STORAGE_ROSTER_KEY);
+                if (rawRoster) {
+                    const parsed = JSON.parse(rawRoster);
+                    if (Array.isArray(parsed)) {
+                        roster = parsed.map(sanitizeFunctionBlueprint).filter(Boolean);
+                    }
+                }
+                const rawSel = localStorage.getItem(STORAGE_SELECTION_KEY);
+                if (rawSel) {
+                    const sel = JSON.parse(rawSel);
+                    if (sel && typeof sel === 'object') {
+                        selection.p1Id = roster.some(f => f.id === sel.p1Id) ? sel.p1Id : null;
+                        selection.p2Id = roster.some(f => f.id === sel.p2Id) ? sel.p2Id : null;
+                    }
+                }
+            } catch (err) {
+                addLog('Não foi possível ler dados salvos no navegador: ' + err.message, 'error');
+            }
+        }
+
+        function saveToStorage() {
+            try {
+                localStorage.setItem(STORAGE_ROSTER_KEY, JSON.stringify(roster));
+                localStorage.setItem(STORAGE_SELECTION_KEY, JSON.stringify(selection));
+            } catch (err) {
+                addLog('Erro ao salvar no localStorage: ' + err.message, 'error');
+            }
+        }
+
+        function sanitizeFunctionBlueprint(raw) {
+            if (!raw || typeof raw !== 'object') return null;
+            return {
+                id: typeof raw.id === 'string' && raw.id.trim() ? raw.id : uid(),
+                expressao: String(raw.expressao || 'f(x)').slice(0, 20),
+                nome: String(raw.nome || 'Sem Nome').slice(0, 32),
+                cor: /^#[0-9a-fA-F]{6}$/.test(raw.cor) ? raw.cor : '#00f0ff',
+                hp: clamp(Number(raw.hp) || 100, 10, 5000),
+                velocidade: clamp(Number(raw.velocidade) || 220, 40, 900),
+                raio: clamp(Number(raw.raio) || 34, 16, 75),
+                danoColisao: clamp(Number(raw.danoColisao ?? 8), 0, 500),
+                cooldown: clamp(Number(raw.cooldown) || 3.5, 0.3, 60),
+                codigo: typeof raw.codigo === 'string' ? raw.codigo : ''
+            };
+        }
+
+        function exportRosterJSON() {
+            if (roster.length === 0) {
+                showToast('Nenhuma função criada para exportar.');
+                return;
+            }
+            const payload = {
+                versao: 2,
+                aplicativo: 'Batalha de Funções — Sandbox',
+                exportadoEm: new Date().toISOString(),
+                funcoes: roster
+            };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'batalha-de-funcoes.json';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('Arquivo JSON exportado!');
+        }
+
+        function handleImportFile(file) {
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                try {
+                    const parsed = JSON.parse(String(reader.result));
+                    const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.funcoes) ? parsed.funcoes : null);
+                    if (!list) {
+                        throw new Error('Formato inválido. Esperado um JSON exportado pelo Sandbox.');
+                    }
+                    const imported = list.map(sanitizeFunctionBlueprint).filter(Boolean);
+                    if (imported.length === 0) {
+                        throw new Error('O arquivo JSON não contém funções válidas.');
+                    }
+
+                    if (roster.length === 0) {
+                        roster = imported;
+                        saveToStorage();
+                        renderRoster();
+                        showToast(`${imported.length} função(ões) importada(s)!`);
+                        addLog(`Importadas ${imported.length} funções do JSON.`);
+                        return;
+                    }
+
+                    openDialog(
+                        'Importar Funções JSON',
+                        `Foram encontradas ${imported.length} função(ões) válidas. Deseja mesclar com sua biblioteca atual ou substituir tudo?`,
+                        [
+                            {
+                                label: 'Cancelar',
+                                className: 'btn-secondary',
+                                onClick: closeDialog
+                            },
+                            {
+                                label: 'Substituir Tudo',
+                                className: 'btn-secondary',
+                                onClick: () => {
+                                    roster = imported;
+                                    selection = { p1Id: null, p2Id: null };
+                                    saveToStorage();
+                                    renderRoster();
+                                    resetBattle(false);
+                                    closeDialog();
+                                    showToast('Biblioteca substituída com sucesso!');
+                                }
+                            },
+                            {
+                                label: 'Mesclar',
+                                className: 'btn-primary',
+                                onClick: () => {
+                                    const existingIds = new Set(roster.map(f => f.id));
+                                    imported.forEach(fn => {
+                                        if (existingIds.has(fn.id)) fn.id = uid();
+                                        roster.push(fn);
+                                    });
+                                    saveToStorage();
+                                    renderRoster();
+                                    closeDialog();
+                                    showToast(`${imported.length} função(ões) adicionada(s)!`);
+                                }
+                            }
+                        ]
+                    );
+                } catch (err) {
+                    showToast('Erro ao importar JSON.');
+                    addLog('Erro na importação JSON: ' + err.message, 'error');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        /* =====================================================================
+           6. CLASSE FIGHTER (ENTIDADE NA ARENA) E API DE PODERES
+           ===================================================================== */
+        class Fighter {
+            constructor(slot, bp) {
+                this.slot = slot; // 0 = P1, 1 = P2
+                this.id = bp.id;
+                this.expressao = bp.expressao;
+                this.nome = bp.nome;
+                this.cor = bp.cor;
+                this.maxHp = bp.hp;
+                this.hp = bp.hp;
+                this.baseSpeed = bp.velocidade;
+                this.baseRadius = bp.raio;
+                this.radius = bp.raio;
+                this.collisionDmg = bp.danoColisao;
+                this.cooldownMax = bp.cooldown;
+                this.cooldownTimer = bp.cooldown * 0.55;
+                this.codigo = bp.codigo || '';
+
+                // Posição e direção linear inicial
+                this.x = slot === 0 ? ARENA_W * 0.25 : ARENA_W * 0.75;
+                this.y = ARENA_H * 0.5 + (Math.random() - 0.5) * 140;
+
+                const baseAng = slot === 0 ? 0 : Math.PI;
+                const angle = baseAng + (Math.random() - 0.5) * 1.45;
+                this.vx = Math.cos(angle) * this.baseSpeed;
+                this.vy = Math.sin(angle) * this.baseSpeed;
+
+                // Estados de combate e buffs/debuffs
+                this.shield = 0;
+                this.speedMult = 1;
+                this.speedMultTimer = 0;
+                this.sizeMult = 1;
+                this.sizeMultTimer = 0;
+                this.invincibleTimer = 0;
+                this.freezeTimer = 0;
+                this.hitFlash = 0;
+                this.collisionCooldown = 0;
+                this.trail = [];
+            }
+
+            get targetSpeed() {
+                if (this.freezeTimer > 0) return 0;
+                return this.baseSpeed * this.speedMult;
+            }
+
+            update(dt, enemy) {
+                // Timers de efeitos
+                if (this.speedMultTimer > 0) {
+                    this.speedMultTimer -= dt;
+                    if (this.speedMultTimer <= 0) this.speedMult = 1;
+                }
+                if (this.sizeMultTimer > 0) {
+                    this.sizeMultTimer -= dt;
+                    if (this.sizeMultTimer <= 0) this.sizeMult = 1;
+                }
+                this.radius = clamp(this.baseRadius * this.sizeMult, 12, 130);
+
+                if (this.invincibleTimer > 0) this.invincibleTimer = Math.max(0, this.invincibleTimer - dt);
+                if (this.freezeTimer > 0) this.freezeTimer = Math.max(0, this.freezeTimer - dt);
+                if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt * 5);
+                if (this.collisionCooldown > 0) this.collisionCooldown = Math.max(0, this.collisionCooldown - dt);
+
+                // Movimento linear + amortecimento suave de impulsos/empurrões
+                if (this.freezeTimer <= 0) {
+                    const mag = Math.hypot(this.vx, this.vy);
+                    const desired = this.targetSpeed;
+                    if (mag < 0.01) {
+                        const rnd = Math.random() * Math.PI * 2;
+                        this.vx = Math.cos(rnd) * desired;
+                        this.vy = Math.sin(rnd) * desired;
+                    } else if (mag > desired) {
+                        // Desacelera excesso de impulso suavemente para manter o dash perceptível
+                        const nextMag = desired + (mag - desired) * Math.exp(-dt * 3.2);
+                        this.vx = (this.vx / mag) * nextMag;
+                        this.vy = (this.vy / mag) * nextMag;
+                    } else if (mag < desired) {
+                        const nextMag = desired - (desired - mag) * Math.exp(-dt * 5.0);
+                        this.vx = (this.vx / mag) * nextMag;
+                        this.vy = (this.vy / mag) * nextMag;
+                    }
+
+                    this.x += this.vx * dt;
+                    this.y += this.vy * dt;
+                }
+
+                // Rastro suave
+                this.trail.push({ x: this.x, y: this.y, r: this.radius, alpha: 0.42 });
+                if (this.trail.length > 16) this.trail.shift();
+                for (let i = this.trail.length - 1; i >= 0; i--) {
+                    this.trail[i].alpha -= dt * 1.4;
+                    if (this.trail[i].alpha <= 0) this.trail.splice(i, 1);
+                }
+
+                // Reflexão elástica nas bordas da arena
+                let bounced = false;
+                if (this.x - this.radius < 0) {
+                    this.x = this.radius;
+                    this.vx = Math.abs(this.vx);
+                    bounced = true;
+                    spawnParticles(0, this.y, this.cor, 7);
+                } else if (this.x + this.radius > ARENA_W) {
+                    this.x = ARENA_W - this.radius;
+                    this.vx = -Math.abs(this.vx);
+                    bounced = true;
+                    spawnParticles(ARENA_W, this.y, this.cor, 7);
+                }
+
+                if (this.y - this.radius < 0) {
+                    this.y = this.radius;
+                    this.vy = Math.abs(this.vy);
+                    bounced = true;
+                    spawnParticles(this.x, 0, this.cor, 7);
+                } else if (this.y + this.radius > ARENA_H) {
+                    this.y = ARENA_H - this.radius;
+                    this.vy = -Math.abs(this.vy);
+                    bounced = true;
+                    spawnParticles(this.x, ARENA_H, this.cor, 7);
+                }
+
+                if (bounced) sound.bounce();
+
+                // Cooldown do Poder
+                if (this.cooldownTimer > 0) {
+                    this.cooldownTimer = Math.max(0, this.cooldownTimer - dt);
+                }
+                if (!manualPowerMode && this.cooldownTimer <= 0 && !isGameOver) {
+                    this.castPower(enemy);
+                }
+            }
+
+            receiveDamage(amount, silent = false) {
+                if (isGameOver) return 0;
+                const dmg = Math.max(0, Number(amount) || 0);
+                if (dmg <= 0) return 0;
+
+                if (this.invincibleTimer > 0) {
+                    spawnFloatingText(this.x, this.y - this.radius - 6, 'IMUNE', '#ffe600');
+                    return 0;
+                }
+
+                let remaining = dmg;
+                if (this.shield > 0) {
+                    const absorbed = Math.min(this.shield, remaining);
+                    this.shield -= absorbed;
+                    remaining -= absorbed;
+                    if (absorbed > 0) {
+                        spawnFloatingText(this.x + 10, this.y - this.radius - 14, `🛡-${Math.round(absorbed)}`, '#7dd3fc');
+                    }
+                }
+
+                if (remaining > 0) {
+                    this.hp = Math.max(0, this.hp - remaining);
+                    this.hitFlash = 1;
+                    spawnFloatingText(this.x, this.y - this.radius - 4, `-${Math.round(remaining)}`, '#ffffff');
+                    if (!silent) sound.hit();
+                }
+
+                if (this.hp <= 0) {
+                    const winner = fighters[1 - this.slot];
+                    triggerVictory(winner);
+                }
+                return remaining;
+            }
+
+            heal(amount) {
+                if (isGameOver || this.hp <= 0) return;
+                const val = Math.max(0, Number(amount) || 0);
+                const actual = Math.min(this.maxHp - this.hp, val);
+                if (actual > 0) {
+                    this.hp += actual;
+                    sound.heal();
+                    spawnFloatingText(this.x, this.y - this.radius - 8, `+${Math.round(actual)}`, '#00ff88');
+                    spawnParticles(this.x, this.y, '#00ff88', 8);
+                }
+            }
+
+            castPower(enemy) {
+                if (isGameOver || !enemy || this.cooldownTimer > 0) return false;
+                this.cooldownTimer = this.cooldownMax;
+
+                // Se não houver código customizado, apenas sinaliza
+                const code = this.codigo.trim();
+                if (!code) {
+                    return true;
+                }
+
+                sound.power();
+                spawnParticles(this.x, this.y, this.cor, 12);
+                const tag = this.slot === 0 ? 'P1' : 'P2';
+                addLog(`⚡ ${tag} (${this.expressao}) ativou seu poder.`, 'power');
+
+                const { apiEu, apiInimigo, apiArena } = buildPowerAPI(this, enemy);
+                try {
+                    const fn = new Function('eu', 'inimigo', 'arena', code);
+                    fn(apiEu, apiInimigo, apiArena);
+                } catch (err) {
+                    addLog(`Erro no poder de ${tag} (${this.nome}): ${err.message}`, 'error');
+                }
+                return true;
+            }
+        }
+
+        /* =====================================================================
+           7. CONSTRUÇÃO DA API SEGURA PARA O CÓDIGO CUSTOMIZADO DO USUÁRIO
+           ===================================================================== */
+        function buildPowerAPI(self, enemy) {
+            const apiEu = {
+                curar: (valor) => self.heal(valor),
+                ganharEscudo: (valor) => {
+                    const v = clamp(Number(valor) || 0, 0, 2000);
+                    if (v > 0) {
+                        self.shield = Math.min(2000, self.shield + v);
+                        spawnFloatingText(self.x, self.y - self.radius - 8, `+🛡${Math.round(v)}`, '#7dd3fc');
+                        spawnParticles(self.x, self.y, '#7dd3fc', 10);
+                    }
+                },
+                impulso: (forca = 420) => {
+                    const f = clamp(Number(forca) || 420, 50, 1400);
+                    const ang = Math.atan2(enemy.y - self.y, enemy.x - self.x);
+                    self.vx = Math.cos(ang) * f;
+                    self.vy = Math.sin(ang) * f;
+                    spawnParticles(self.x, self.y, self.cor, 12);
+                },
+                impulsoAleatorio: (forca = 380) => {
+                    const f = clamp(Number(forca) || 380, 50, 1400);
+                    const ang = Math.random() * Math.PI * 2;
+                    self.vx = Math.cos(ang) * f;
+                    self.vy = Math.sin(ang) * f;
+                    spawnParticles(self.x, self.y, self.cor, 10);
+                },
+                teletransportar: (x, y) => {
+                    spawnParticles(self.x, self.y, self.cor, 14);
+                    const pad = self.radius + 14;
+                    const nx = (x === undefined || x === null || !Number.isFinite(Number(x)))
+                        ? pad + Math.random() * (ARENA_W - pad * 2)
+                        : clamp(Number(x), self.radius, ARENA_W - self.radius);
+                    const ny = (y === undefined || y === null || !Number.isFinite(Number(y)))
+                        ? pad + Math.random() * (ARENA_H - pad * 2)
+                        : clamp(Number(y), self.radius, ARENA_H - self.radius);
+                    self.x = nx;
+                    self.y = ny;
+                    spawnParticles(self.x, self.y, '#ffffff', 16);
+                },
+                multiplicarVelocidade: (fator = 1.5, segundos = 3) => {
+                    self.speedMult = clamp(Number(fator) || 1.5, 0.2, 4);
+                    self.speedMultTimer = clamp(Number(segundos) || 3, 0.2, 20);
+                },
+                alterarTamanho: (fator = 1.35, segundos = 3) => {
+                    self.sizeMult = clamp(Number(fator) || 1.35, 0.35, 3);
+                    self.sizeMultTimer = clamp(Number(segundos) || 3, 0.2, 20);
+                },
+                invencivel: (segundos = 2) => {
+                    self.invincibleTimer = Math.max(self.invincibleTimer, clamp(Number(segundos) || 2, 0.1, 15));
+                    spawnFloatingText(self.x, self.y - self.radius - 10, 'INVENCÍVEL', '#ffe600');
+                }
+            };
+
+            Object.defineProperties(apiEu, {
+                x:      { get: () => self.x, set: v => { if (Number.isFinite(Number(v))) self.x = clamp(Number(v), self.radius, ARENA_W - self.radius); } },
+                y:      { get: () => self.y, set: v => { if (Number.isFinite(Number(v))) self.y = clamp(Number(v), self.radius, ARENA_H - self.radius); } },
+                vx:     { get: () => self.vx, set: v => { if (Number.isFinite(Number(v))) self.vx = clamp(Number(v), -1500, 1500); } },
+                vy:     { get: () => self.vy, set: v => { if (Number.isFinite(Number(v))) self.vy = clamp(Number(v), -1500, 1500); } },
+                hp:     { get: () => self.hp },
+                maxHp:  { get: () => self.maxHp },
+                raio:   { get: () => self.radius },
+                escudo: { get: () => self.shield },
+                cor:    { get: () => self.cor }
+            });
+
+            const apiInimigo = {
+                receberDano: (valor) => enemy.receiveDamage(valor),
+                empurrar: (forca = 380) => {
+                    const f = clamp(Number(forca) || 380, 40, 1400);
+                    const ang = Math.atan2(enemy.y - self.y, enemy.x - self.x);
+                    enemy.vx = Math.cos(ang) * f;
+                    enemy.vy = Math.sin(ang) * f;
+                    spawnParticles(enemy.x, enemy.y, '#ffffff', 10);
+                },
+                puxar: (forca = 340) => {
+                    const f = clamp(Number(forca) || 340, 40, 1400);
+                    const ang = Math.atan2(self.y - enemy.y, self.x - enemy.x);
+                    enemy.vx = Math.cos(ang) * f;
+                    enemy.vy = Math.sin(ang) * f;
+                    spawnParticles(enemy.x, enemy.y, self.cor, 10);
+                },
+                congelar: (segundos = 2) => {
+                    enemy.freezeTimer = Math.max(enemy.freezeTimer, clamp(Number(segundos) || 2, 0.1, 10));
+                    spawnFloatingText(enemy.x, enemy.y - enemy.radius - 8, '❄ CONGELADO', '#7dd3fc');
+                    spawnParticles(enemy.x, enemy.y, '#7dd3fc', 14);
+                },
+                inverterDirecao: () => {
+                    enemy.vx = -enemy.vx;
+                    enemy.vy = -enemy.vy;
+                    spawnFloatingText(enemy.x, enemy.y - enemy.radius - 8, '⇄ INVERTIDO', '#a855f7');
+                }
+            };
+
+            Object.defineProperties(apiInimigo, {
+                x:     { get: () => enemy.x },
+                y:     { get: () => enemy.y },
+                vx:    { get: () => enemy.vx },
+                vy:    { get: () => enemy.vy },
+                hp:    { get: () => enemy.hp },
+                maxHp: { get: () => enemy.maxHp }
+            });
+
+            function spawnSingleProjectile(angle, opts = {}) {
+                if (projectiles.length >= 260) return;
+                const speed = clamp(Number(opts.velocidade) || 420, 60, 1400);
+                const radius = clamp(Number(opts.raio) || 7, 3, 35);
+                const dmg = clamp(Number(opts.dano ?? 12), 0, 500);
+                const homing = Boolean(opts.teleguiado);
+                const color = typeof opts.cor === 'string' && opts.cor.trim() ? opts.cor : self.cor;
+                projectiles.push({
+                    owner: self,
+                    target: enemy,
+                    x: self.x + Math.cos(angle) * (self.radius + radius + 2),
+                    y: self.y + Math.sin(angle) * (self.radius + radius + 2),
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    speed,
+                    radius,
+                    damage: dmg,
+                    homing,
+                    color,
+                    life: 4.5,
+                    trail: []
+                });
+            }
+
+            const apiArena = {
+                largura: ARENA_W,
+                altura: ARENA_H,
+                distancia: () => Math.hypot(enemy.x - self.x, enemy.y - self.y),
+                atirarProjetil: (opts = {}) => {
+                    const ang = Number.isFinite(Number(opts.angulo))
+                        ? Number(opts.angulo)
+                        : Math.atan2(enemy.y - self.y, enemy.x - self.x);
+                    spawnSingleProjectile(ang, opts);
+                },
+                dispararRajada: (qtd = 5, opts = {}) => {
+                    const count = clamp(Math.round(Number(qtd) || 5), 1, 36);
+                    const spread = clamp(Number(opts.abertura) || 0.8, 0.05, Math.PI * 2);
+                    const baseAng = Math.atan2(enemy.y - self.y, enemy.x - self.x);
+                    if (count === 1) {
+                        spawnSingleProjectile(baseAng, opts);
+                        return;
+                    }
+                    for (let i = 0; i < count; i++) {
+                        const offset = -spread / 2 + (spread / (count - 1)) * i;
+                        spawnSingleProjectile(baseAng + offset, opts);
+                    }
+                },
+                dispararCircular: (qtd = 8, opts = {}) => {
+                    const count = clamp(Math.round(Number(qtd) || 8), 1, 48);
+                    const start = Math.atan2(enemy.y - self.y, enemy.x - self.x);
+                    for (let i = 0; i < count; i++) {
+                        spawnSingleProjectile(start + (Math.PI * 2 * i) / count, opts);
+                    }
+                },
+                criarOndaChoque: (opts = {}) => {
+                    if (shockwaves.length >= 30) return;
+                    shockwaves.push({
+                        owner: self,
+                        target: enemy,
+                        x: self.x,
+                        y: self.y,
+                        radius: self.radius,
+                        maxRadius: clamp(Number(opts.raioMax) || 180, 40, 600),
+                        damage: clamp(Number(opts.dano ?? 14), 0, 500),
+                        knockback: clamp(Number(opts.empurrao ?? 380), 0, 1400),
+                        color: typeof opts.cor === 'string' && opts.cor.trim() ? opts.cor : self.cor,
+                        hitApplied: false
+                    });
+                },
+                criarZona: (opts = {}) => {
+                    if (zones.length >= 25) return;
+                    const zx = Number.isFinite(Number(opts.x)) ? clamp(Number(opts.x), 0, ARENA_W) : enemy.x;
+                    const zy = Number.isFinite(Number(opts.y)) ? clamp(Number(opts.y), 0, ARENA_H) : enemy.y;
+                    zones.push({
+                        owner: self,
+                        target: enemy,
+                        x: zx,
+                        y: zy,
+                        radius: clamp(Number(opts.raio) || 70, 18, 280),
+                        duration: clamp(Number(opts.duracao) || 4, 0.3, 25),
+                        maxDuration: clamp(Number(opts.duracao) || 4, 0.3, 25),
+                        dps: clamp(Number(opts.danoPorSegundo ?? 10), 0, 300),
+                        color: typeof opts.cor === 'string' && opts.cor.trim() ? opts.cor : self.cor,
+                        tickAcc: 0
+                    });
+                },
+                criarOrbita: (opts = {}) => {
+                    const count = clamp(Math.round(Number(opts.quantidade) || 3), 1, 12);
+                    const orbitR = clamp(Number(opts.raioOrbita) || 65, 24, 220);
+                    const dur = clamp(Number(opts.duracao) || 5, 0.5, 25);
+                    const dmg = clamp(Number(opts.dano ?? 10), 0, 300);
+                    const color = typeof opts.cor === 'string' && opts.cor.trim() ? opts.cor : self.cor;
+                    for (let i = 0; i < count; i++) {
+                        if (orbits.length >= 48) break;
+                        orbits.push({
+                            owner: self,
+                            target: enemy,
+                            angle: (Math.PI * 2 * i) / count,
+                            orbitRadius: orbitR,
+                            speed: 3.8,
+                            sphereRadius: 9,
+                            damage: dmg,
+                            duration: dur,
+                            color,
+                            hitCooldown: 0
+                        });
+                    }
+                },
+                particulas: (x, y, cor, qtd = 16) => {
+                    const px = Number.isFinite(Number(x)) ? Number(x) : self.x;
+                    const py = Number.isFinite(Number(y)) ? Number(y) : self.y;
+                    const c = typeof cor === 'string' && cor.trim() ? cor : self.cor;
+                    spawnParticles(px, py, c, clamp(Math.round(Number(qtd) || 16), 1, 120));
+                },
+                log: (msg) => {
+                    addLog(`[${self.expressao}] ${String(msg).slice(0, 180)}`);
+                },
+                som: (frequencia = 480, duracao = 0.16) => {
+                    sound.tone(frequencia, duracao, 'sine', 0.08);
+                }
+            };
+
+            return { apiEu, apiInimigo, apiArena };
+        }
+
+        /* =====================================================================
+           8. FÍSICA DE COLISÃO E ATUALIZAÇÃO DE EFEITOS
+           ===================================================================== */
+        function handleFighterCollision(f1, f2) {
+            const dx = f2.x - f1.x;
+            const dy = f2.y - f1.y;
+            const dist = Math.hypot(dx, dy);
+            const minDist = f1.radius + f2.radius;
+
+            if (dist < minDist && dist > 0.001) {
+                const nx = dx / dist;
+                const ny = dy / dist;
+                const overlap = (minDist - dist) / 2;
+
+                f1.x -= nx * overlap;
+                f1.y -= ny * overlap;
+                f2.x += nx * overlap;
+                f2.y += ny * overlap;
+
+                const rvx = f2.vx - f1.vx;
+                const rvy = f2.vy - f1.vy;
+                const relVel = rvx * nx + rvy * ny;
+
+                if (relVel < 0) {
+                    const impulse = -relVel;
+                    f1.vx -= impulse * nx;
+                    f1.vy -= impulse * ny;
+                    f2.vx += impulse * nx;
+                    f2.vy += impulse * ny;
+                }
+
+                if (f1.collisionCooldown <= 0 && f2.collisionCooldown <= 0) {
+                    f1.collisionCooldown = 0.18;
+                    f2.collisionCooldown = 0.18;
+                    if (f1.collisionDmg > 0) f2.receiveDamage(f1.collisionDmg, true);
+                    if (f2.collisionDmg > 0) f1.receiveDamage(f2.collisionDmg, true);
+                    sound.collide();
+                    screenShake = Math.max(screenShake, 0.22);
+                    spawnParticles((f1.x + f2.x) / 2, (f1.y + f2.y) / 2, '#ffffff', 16);
+                }
+            }
+        }
+
+        function updateArenaEffects(dt) {
+            // Projéteis
+            for (let i = projectiles.length - 1; i >= 0; i--) {
+                const p = projectiles[i];
+                p.life -= dt;
+
+                if (p.homing && p.target) {
+                    const desiredAng = Math.atan2(p.target.y - p.y, p.target.x - p.x);
+                    const curAng = Math.atan2(p.vy, p.vx);
+                    let diff = desiredAng - curAng;
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+                    const maxTurn = 4.6 * dt;
+                    const newAng = curAng + clamp(diff, -maxTurn, maxTurn);
+                    p.vx = Math.cos(newAng) * p.speed;
+                    p.vy = Math.sin(newAng) * p.speed;
+                }
+
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+
+                p.trail.push({ x: p.x, y: p.y });
+                if (p.trail.length > 8) p.trail.shift();
+
+                // Colisão com alvo
+                if (p.target) {
+                    const d = Math.hypot(p.target.x - p.x, p.target.y - p.y);
+                    if (d < p.target.radius + p.radius) {
+                        p.target.receiveDamage(p.damage);
+                        spawnParticles(p.x, p.y, p.color, 12);
+                        screenShake = Math.max(screenShake, 0.1);
+                        projectiles.splice(i, 1);
+                        continue;
+                    }
+                }
+
+                if (p.life <= 0 || p.x < -40 || p.x > ARENA_W + 40 || p.y < -40 || p.y > ARENA_H + 40) {
+                    projectiles.splice(i, 1);
+                }
+            }
+
+            // Ondas de choque expansivas
+            for (let i = shockwaves.length - 1; i >= 0; i--) {
+                const s = shockwaves[i];
+                const expandSpeed = Math.max(240, s.maxRadius * 2.4);
+                s.radius += expandSpeed * dt;
+
+                if (!s.hitApplied && s.target) {
+                    const d = Math.hypot(s.target.x - s.x, s.target.y - s.y);
+                    if (d <= s.radius + s.target.radius) {
+                        s.hitApplied = true;
+                        if (s.damage > 0) s.target.receiveDamage(s.damage);
+                        if (s.knockback > 0) {
+                            const ang = Math.atan2(s.target.y - s.y, s.target.x - s.x);
+                            s.target.vx = Math.cos(ang) * s.knockback;
+                            s.target.vy = Math.sin(ang) * s.knockback;
+                        }
+                        screenShake = Math.max(screenShake, 0.2);
+                        spawnParticles(s.target.x, s.target.y, s.color, 16);
+                    }
+                }
+
+                if (s.radius >= s.maxRadius) {
+                    shockwaves.splice(i, 1);
+                }
+            }
+
+            // Zonas persistentes
+            for (let i = zones.length - 1; i >= 0; i--) {
+                const z = zones[i];
+                z.duration -= dt;
+                if (z.target) {
+                    const d = Math.hypot(z.target.x - z.x, z.target.y - z.y);
+                    if (d <= z.radius + z.target.radius * 0.5) {
+                        z.tickAcc += dt;
+                        const interval = 0.4;
+                        if (z.tickAcc >= interval) {
+                            z.tickAcc -= interval;
+                            z.target.receiveDamage(z.dps * interval, true);
+                            spawnParticles(z.target.x, z.target.y, z.color, 4);
+                        }
+                    }
+                }
+                if (z.duration <= 0) zones.splice(i, 1);
+            }
+
+            // Órbitas
+            for (let i = orbits.length - 1; i >= 0; i--) {
+                const o = orbits[i];
+                o.duration -= dt;
+                o.angle += o.speed * dt;
+                if (o.hitCooldown > 0) o.hitCooldown -= dt;
+
+                const ox = o.owner.x + Math.cos(o.angle) * o.orbitRadius;
+                const oy = o.owner.y + Math.sin(o.angle) * o.orbitRadius;
+
+                if (o.target && o.hitCooldown <= 0) {
+                    const d = Math.hypot(o.target.x - ox, o.target.y - oy);
+                    if (d <= o.target.radius + o.sphereRadius) {
+                        o.hitCooldown = 0.45;
+                        o.target.receiveDamage(o.damage);
+                        spawnParticles(ox, oy, o.color, 10);
+                    }
+                }
+
+                if (o.duration <= 0) orbits.splice(i, 1);
+            }
+
+            // Partículas
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const pt = particles[i];
+                pt.x += pt.vx * dt;
+                pt.y += pt.vy * dt;
+                pt.vx *= Math.exp(-dt * 2.5);
+                pt.vy *= Math.exp(-dt * 2.5);
+                pt.life -= dt;
+                if (pt.life <= 0) particles.splice(i, 1);
+            }
+
+            // Textos flutuantes
+            for (let i = floatingTexts.length - 1; i >= 0; i--) {
+                const ft = floatingTexts[i];
+                ft.y -= 42 * dt;
+                ft.life -= dt;
+                if (ft.life <= 0) floatingTexts.splice(i, 1);
+            }
+
+            if (screenShake > 0) {
+                screenShake = Math.max(0, screenShake - dt * 1.6);
+            }
+        }
+
+        function spawnParticles(x, y, color, count = 12) {
+            const safeCount = Math.min(count, Math.max(0, 500 - particles.length));
+            for (let i = 0; i < safeCount; i++) {
+                const ang = Math.random() * Math.PI * 2;
+                const spd = 45 + Math.random() * 210;
+                const life = 0.25 + Math.random() * 0.38;
+                particles.push({
+                    x,
+                    y,
+                    vx: Math.cos(ang) * spd,
+                    vy: Math.sin(ang) * spd,
+                    color,
+                    size: 1.8 + Math.random() * 2.8,
+                    life,
+                    maxLife: life
+                });
+            }
+        }
+
+        function spawnFloatingText(x, y, text, color) {
+            floatingTexts.push({
+                x: x + (Math.random() - 0.5) * 18,
+                y,
+                text,
+                color,
+                life: 0.95,
+                maxLife: 0.95
+            });
+        }
+
+        /* =====================================================================
+           9. RENDERIZAÇÃO DO PLANO CARTESIANO E ENTIDADES
+           ===================================================================== */
+        const canvas = document.getElementById('arenaCanvas');
+        const ctx = canvas.getContext('2d');
+
+        function resizeCanvas() {
+            const container = document.getElementById('arenaContainer');
+            const rect = container.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+            canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+        }
+
+        function drawBlueprintGrid() {
+            ctx.fillStyle = '#050914';
+            ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+
+            const cx = ARENA_W / 2;
+            const cy = ARENA_H / 2;
+            const step = 40; // 1 unidade cartesiana = 40 px
+
+            // Grade secundária fina
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+            ctx.beginPath();
+            for (let x = cx % step; x <= ARENA_W; x += step) {
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, ARENA_H);
+            }
+            for (let y = cy % step; y <= ARENA_H; y += step) {
+                ctx.moveTo(0, y);
+                ctx.lineTo(ARENA_W, y);
+            }
+            ctx.stroke();
+
+            // Subgrade de destaque a cada 2 unidades
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
+            ctx.beginPath();
+            for (let x = cx % (step * 2); x <= ARENA_W; x += step * 2) {
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, ARENA_H);
+            }
+            for (let y = cy % (step * 2); y <= ARENA_H; y += step * 2) {
+                ctx.moveTo(0, y);
+                ctx.lineTo(ARENA_W, y);
+            }
+            ctx.stroke();
+
+            // Eixos X e Y destacados com glow
+            ctx.save();
+            ctx.strokeStyle = 'rgba(0, 240, 255, 0.55)';
+            ctx.shadowColor = 'rgba(0, 240, 255, 0.45)';
+            ctx.shadowBlur = 8;
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(0, cy);
+            ctx.lineTo(ARENA_W, cy);
+            ctx.moveTo(cx, 0);
+            ctx.lineTo(cx, ARENA_H);
+            ctx.stroke();
+            ctx.restore();
+
+            // Setas nas pontas dos eixos
+            ctx.fillStyle = 'rgba(0, 240, 255, 0.85)';
+            ctx.beginPath();
+            ctx.moveTo(ARENA_W - 4, cy);
+            ctx.lineTo(ARENA_W - 14, cy - 5);
+            ctx.lineTo(ARENA_W - 14, cy + 5);
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.moveTo(cx, 4);
+            ctx.lineTo(cx - 5, 14);
+            ctx.lineTo(cx + 5, 14);
+            ctx.fill();
+
+            // Marcações numéricas nos eixos X e Y
+            ctx.font = '600 10px "JetBrains Mono", Consolas, monospace';
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+
+            for (let unit = -9; unit <= 9; unit++) {
+                if (unit === 0) continue;
+                const x = cx + unit * step;
+                if (x > 16 && x < ARENA_W - 22) {
+                    ctx.fillText(String(unit), x, cy + 6);
+                }
+            }
+
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            for (let unit = -6; unit <= 6; unit++) {
+                if (unit === 0) continue;
+                const y = cy - unit * step;
+                if (y > 18 && y < ARENA_H - 14) {
+                    ctx.fillText(String(unit), cx - 7, y);
+                }
+            }
+
+            // Origem e letras X / Y
+            ctx.fillStyle = '#00f0ff';
+            ctx.font = '700 11px "JetBrains Mono", Consolas, monospace';
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'top';
+            ctx.fillText('0', cx - 6, cy + 5);
+            ctx.fillText('X', ARENA_W - 10, cy + 8);
+            ctx.textAlign = 'left';
+            ctx.fillText('Y', cx + 8, 8);
+        }
+
+        function renderArena() {
+            const w = canvas.width;
+            const h = canvas.height;
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, w, h);
+
+            // Escala uniforme mantendo a arena lógica 800x525 perfeitamente mapeada
+            const scaleX = w / ARENA_W;
+            const scaleY = h / ARENA_H;
+            ctx.save();
+            ctx.scale(scaleX, scaleY);
+
+            if (screenShake > 0) {
+                const mag = screenShake * 11;
+                ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+            }
+
+            drawBlueprintGrid();
+
+            // 1. Zonas persistentes
+            zones.forEach(z => {
+                const alpha = Math.min(1, z.duration / 0.6);
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                ctx.beginPath();
+                ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+                ctx.fillStyle = hexToRgba(z.color, 0.16);
+                ctx.fill();
+                ctx.setLineDash([8, 5]);
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = z.color;
+                ctx.stroke();
+                ctx.restore();
+            });
+
+            // 2. Ondas de choque
+            shockwaves.forEach(s => {
+                const progress = s.radius / s.maxRadius;
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, 1 - progress);
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+                ctx.strokeStyle = s.color;
+                ctx.shadowColor = s.color;
+                ctx.shadowBlur = 14;
+                ctx.lineWidth = 4.5 * (1 - progress * 0.6);
+                ctx.stroke();
+                ctx.restore();
+            });
+
+            // 3. Projéteis
+            projectiles.forEach(p => {
+                ctx.save();
+                // Rastro do projétil
+                for (let i = 0; i < p.trail.length; i++) {
+                    const tp = p.trail[i];
+                    const a = ((i + 1) / p.trail.length) * 0.45;
+                    ctx.beginPath();
+                    ctx.arc(tp.x, tp.y, p.radius * ((i + 1) / p.trail.length) * 0.85, 0, Math.PI * 2);
+                    ctx.fillStyle = hexToRgba(p.color, a);
+                    ctx.fill();
+                }
+                ctx.shadowColor = p.color;
+                ctx.shadowBlur = 12;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius * 0.45, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            });
+
+            // 4. Lutadores
+            fighters.forEach(f => {
+                if (!f) return;
+
+                // Rastro suave
+                f.trail.forEach(tr => {
+                    ctx.beginPath();
+                    ctx.arc(tr.x, tr.y, tr.r * 0.78, 0, Math.PI * 2);
+                    ctx.fillStyle = hexToRgba(f.cor, tr.alpha * 0.22);
+                    ctx.fill();
+                });
+
+                ctx.save();
+
+                // Efeito de invencibilidade (aura dourada pulsante)
+                if (f.invincibleTimer > 0) {
+                    ctx.beginPath();
+                    ctx.arc(f.x, f.y, f.radius + 11, 0, Math.PI * 2);
+                    ctx.strokeStyle = '#ffe600';
+                    ctx.lineWidth = 2.5;
+                    ctx.setLineDash([5, 4]);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+
+                // Escudo absorvedor
+                if (f.shield > 0) {
+                    ctx.beginPath();
+                    ctx.arc(f.x, f.y, f.radius + 8, 0, Math.PI * 2);
+                    ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
+                    ctx.lineWidth = 2.5;
+                    ctx.stroke();
+                }
+
+                // Halo de cooldown ao redor do círculo
+                const cdProg = f.cooldownMax > 0 ? clamp(1 - f.cooldownTimer / f.cooldownMax, 0, 1) : 1;
+                ctx.beginPath();
+                ctx.arc(f.x, f.y, f.radius + 4.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cdProg);
+                ctx.strokeStyle = cdProg >= 0.99 ? '#ffffff' : hexToRgba(f.cor, 0.85);
+                ctx.lineWidth = 2.6;
+                ctx.stroke();
+
+                // Corpo do círculo com borda neon brilhante
+                ctx.shadowColor = f.freezeTimer > 0 ? '#7dd3fc' : f.cor;
+                ctx.shadowBlur = f.hitFlash > 0 ? 28 : 18;
+                ctx.beginPath();
+                ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2);
+                ctx.fillStyle = f.hitFlash > 0
+                    ? '#ffffff'
+                    : (f.freezeTimer > 0 ? '#0c2740' : '#091021');
+                ctx.fill();
+                ctx.lineWidth = 3.2;
+                ctx.strokeStyle = f.freezeTimer > 0 ? '#7dd3fc' : f.cor;
+                ctx.stroke();
+
+                // Expressão matemática legível dentro do círculo (auto-ajuste de fonte)
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = f.hitFlash > 0 ? '#070b14' : '#ffffff';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                const maxTextW = f.radius * 1.65;
+                let fontSize = Math.min(20, Math.max(10, f.radius * 0.56));
+                ctx.font = `800 ${fontSize}px "JetBrains Mono", Consolas, monospace`;
+                while (ctx.measureText(f.expressao).width > maxTextW && fontSize > 9) {
+                    fontSize -= 1;
+                    ctx.font = `800 ${fontSize}px "JetBrains Mono", Consolas, monospace`;
+                }
+                ctx.fillText(f.expressao, f.x, f.y + 1);
+
+                // Pequena etiqueta P1 / P2 abaixo do círculo
+                ctx.font = '700 10px "JetBrains Mono", Consolas, monospace';
+                ctx.fillStyle = f.slot === 0 ? '#00f0ff' : '#ff6ba9';
+                ctx.fillText(f.slot === 0 ? 'P1' : 'P2', f.x, f.y + f.radius + 14);
+
+                ctx.restore();
+            });
+
+            // 5. Órbitas
+            orbits.forEach(o => {
+                const ox = o.owner.x + Math.cos(o.angle) * o.orbitRadius;
+                const oy = o.owner.y + Math.sin(o.angle) * o.orbitRadius;
+                ctx.save();
+                ctx.shadowColor = o.color;
+                ctx.shadowBlur = 12;
+                ctx.fillStyle = o.color;
+                ctx.beginPath();
+                ctx.arc(ox, oy, o.sphereRadius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(ox, oy, o.sphereRadius * 0.4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            });
+
+            // 6. Partículas
+            particles.forEach(pt => {
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+                ctx.fillStyle = pt.color;
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            });
+
+            // 7. Números flutuantes de dano / cura
+            floatingTexts.forEach(ft => {
+                ctx.save();
+                ctx.globalAlpha = Math.min(1, (ft.life / ft.maxLife) * 1.4);
+                ctx.font = '800 14px "JetBrains Mono", Consolas, monospace';
+                ctx.textAlign = 'center';
+                ctx.fillStyle = ft.color;
+                ctx.shadowColor = '#000000';
+                ctx.shadowBlur = 5;
+                ctx.fillText(ft.text, ft.x, ft.y);
+                ctx.restore();
+            });
+
+            ctx.restore();
+        }
+
+        function hexToRgba(hex, alpha) {
+            if (typeof hex !== 'string' || !hex.startsWith('#') || hex.length !== 7) {
+                return `rgba(0, 240, 255, ${alpha})`;
+            }
+            const r = parseInt(hex.slice(1, 3), 16);
+            const g = parseInt(hex.slice(3, 5), 16);
+            const b = parseInt(hex.slice(5, 7), 16);
+            return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        }
+
+        /* =====================================================================
+           10. LOOP PRINCIPAL E FLUXO DA BATALHA
+           ===================================================================== */
+        function gameLoop(timestamp) {
+            const rawDt = Math.min(0.05, (timestamp - lastFrameTime) / 1000 || 0.016);
+            lastFrameTime = timestamp;
+
+            if (isRunning && !isGameOver && fighters[0] && fighters[1]) {
+                const dt = rawDt * simSpeed;
+                fighters[0].update(dt, fighters[1]);
+                fighters[1].update(dt, fighters[0]);
+                handleFighterCollision(fighters[0], fighters[1]);
+                updateArenaEffects(dt);
+                updateHUD();
+            }
+
+            renderArena();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function resetBattle(autoStart = false) {
+            const bp1 = roster.find(f => f.id === selection.p1Id) || null;
+            const bp2 = roster.find(f => f.id === selection.p2Id) || null;
+
+            projectiles = [];
+            shockwaves = [];
+            zones = [];
+            orbits = [];
+            particles = [];
+            floatingTexts = [];
+            screenShake = 0;
+            isGameOver = false;
+
+            const setupOverlay = document.getElementById('setupOverlay');
+            const victoryOverlay = document.getElementById('victoryOverlay');
+            victoryOverlay.classList.add('hidden');
+
+            if (bp1 && bp2) {
+                fighters = [new Fighter(0, bp1), new Fighter(1, bp2)];
+                setupOverlay.classList.add('hidden');
+                isRunning = autoStart;
+                document.getElementById('btnPlayPause').disabled = false;
+                if (autoStart) {
+                    addLog(`⚔️ Batalha iniciada: ${bp1.expressao} (P1) vs ${bp2.expressao} (P2)!`);
+                }
+            } else {
+                fighters = [bp1 ? new Fighter(0, bp1) : null, bp2 ? new Fighter(1, bp2) : null];
+                setupOverlay.classList.remove('hidden');
+                isRunning = false;
+                document.getElementById('btnPlayPause').disabled = true;
+            }
+
+            updatePlayButton();
+            updateHUD();
+            renderArena();
+        }
+
+        function triggerVictory(winner) {
+            if (isGameOver) return;
+            isGameOver = true;
+            isRunning = false;
+            updatePlayButton();
+            updateHUD();
+            sound.victory();
+
+            const circle = document.getElementById('winnerCircle');
+            circle.textContent = winner.expressao;
+            circle.style.borderColor = winner.cor;
+            circle.style.boxShadow = `0 0 30px ${hexToRgba(winner.cor, 0.55)}`;
+
+            const slotLabel = winner.slot === 0 ? 'P1' : 'P2';
+            document.getElementById('winnerTitle').textContent = `${winner.nome} (${slotLabel}) Venceu!`;
+            document.getElementById('winnerSubtitle').textContent = `${winner.expressao} dominou o plano cartesiano com ${Math.ceil(winner.hp)} HP restante.`;
+            document.getElementById('victoryOverlay').classList.remove('hidden');
+
+            addLog(`🏆 Vitória de ${winner.nome} (${winner.expressao}) [${slotLabel}]!`, 'power');
+        }
+
+        function updatePlayButton() {
+            const btn = document.getElementById('btnPlayPause');
+            if (isRunning) {
+                btn.textContent = '⏸ Pausar';
+            } else {
+                btn.textContent = isGameOver ? '↺ Revanche' : '▶ Iniciar';
+            }
+        }
+
+        function updateHUD() {
+            [0, 1].forEach(idx => {
+                const n = idx + 1;
+                const f = fighters[idx];
+                const exprEl = document.getElementById(`hudP${n}Expr`);
+                const nameEl = document.getElementById(`hudP${n}Name`);
+                const hpEl = document.getElementById(`hudP${n}Hp`);
+                const shieldEl = document.getElementById(`hudP${n}Shield`);
+                const hpBar = document.getElementById(`hudP${n}HpBar`);
+                const hpDelay = document.getElementById(`hudP${n}HpDelay`);
+                const cdBar = document.getElementById(`hudP${n}CdBar`);
+                const cdText = document.getElementById(`hudP${n}CdText`);
+
+                if (!f) {
+                    exprEl.textContent = 'Não selecionado';
+                    nameEl.textContent = 'Atribua na lista ao lado';
+                    hpEl.textContent = '0 / 0';
+                    shieldEl.classList.remove('visible');
+                    hpBar.style.width = '0%';
+                    hpDelay.style.width = '0%';
+                    cdBar.style.width = '0%';
+                    cdText.textContent = 'Poder --';
+                    return;
+                }
+
+                exprEl.textContent = f.expressao;
+                exprEl.style.color = f.cor;
+                nameEl.textContent = f.nome;
+                hpEl.textContent = `${Math.ceil(f.hp)} / ${f.maxHp}`;
+
+                if (f.shield > 0) {
+                    shieldEl.textContent = `🛡 ${Math.ceil(f.shield)}`;
+                    shieldEl.classList.add('visible');
+                } else {
+                    shieldEl.classList.remove('visible');
+                }
+
+                const hpPct = clamp((f.hp / f.maxHp) * 100, 0, 100);
+                hpBar.style.width = `${hpPct}%`;
+                hpBar.style.background = f.cor;
+                hpDelay.style.width = `${hpPct}%`;
+
+                const cdPct = f.cooldownMax > 0 ? clamp((1 - f.cooldownTimer / f.cooldownMax) * 100, 0, 100) : 100;
+                cdBar.style.width = `${cdPct}%`;
+                cdBar.style.background = f.cor;
+                cdText.textContent = f.cooldownTimer <= 0.05
+                    ? (manualPowerMode ? (idx === 0 ? 'Pronto [Q]' : 'Pronto [P]') : 'Pronto!')
+                    : `${f.cooldownTimer.toFixed(1)}s`;
+            });
+        }
+
+        /* =====================================================================
+           11. RENDERIZAÇÃO DA BIBLIOTECA LATERAL DE FUNÇÕES
+           ===================================================================== */
+        function renderRoster() {
+            const listEl = document.getElementById('rosterList');
+            document.getElementById('rosterCount').textContent = String(roster.length);
+            listEl.innerHTML = '';
+
+            if (roster.length === 0) {
+                const empty = document.createElement('div');
+                empty.className = 'empty-roster';
+                empty.innerHTML = `
+                    <div class="empty-roster-icon">+</div>
+                    <h3>Sua biblioteca está vazia</h3>
+                    <p>Nenhuma função foi pré-definida. Clique em <strong>"+ Nova Função"</strong> acima para criar suas próprias funções e programar seus poderes em JavaScript.</p>
+                `;
+                listEl.appendChild(empty);
+                return;
+            }
+
+            roster.forEach(fn => {
+                const isP1 = selection.p1Id === fn.id;
+                const isP2 = selection.p2Id === fn.id;
+
+                const card = document.createElement('div');
+                card.className = 'fn-card';
+
+                const top = document.createElement('div');
+                top.className = 'fn-card-top';
+
+                const mini = document.createElement('div');
+                mini.className = 'fn-mini-circle';
+                mini.style.setProperty('--fn-color', fn.cor);
+                mini.textContent = fn.expressao;
+
+                const meta = document.createElement('div');
+                meta.className = 'fn-meta';
+
+                const name = document.createElement('div');
+                name.className = 'fn-name';
+                name.textContent = fn.nome;
+
+                const stats = document.createElement('div');
+                stats.className = 'fn-stats-row';
+                stats.innerHTML = `<span>HP ${fn.hp}</span><span>•</span><span>CD ${fn.cooldown}s</span><span>•</span><span>Vel ${fn.velocidade}</span>`;
+
+                meta.appendChild(name);
+                meta.appendChild(stats);
+                top.appendChild(mini);
+                top.appendChild(meta);
+
+                const actions = document.createElement('div');
+                actions.className = 'fn-card-actions';
+
+                const slotBtns = document.createElement('div');
+                slotBtns.className = 'slot-buttons';
+
+                const btnP1 = document.createElement('button');
+                btnP1.type = 'button';
+                btnP1.className = 'btn-slot' + (isP1 ? ' active-p1' : '');
+                btnP1.textContent = 'P1';
+                btnP1.title = 'Definir como Lutador 1';
+                btnP1.addEventListener('click', () => {
+                    selection.p1Id = isP1 ? null : fn.id;
+                    saveToStorage();
+                    renderRoster();
+                    resetBattle(false);
+                });
+
+                const btnP2 = document.createElement('button');
+                btnP2.type = 'button';
+                btnP2.className = 'btn-slot' + (isP2 ? ' active-p2' : '');
+                btnP2.textContent = 'P2';
+                btnP2.title = 'Definir como Lutador 2';
+                btnP2.addEventListener('click', () => {
+                    selection.p2Id = isP2 ? null : fn.id;
+                    saveToStorage();
+                    renderRoster();
+                    resetBattle(false);
+                });
+
+                slotBtns.appendChild(btnP1);
+                slotBtns.appendChild(btnP2);
+
+                const iconBtns = document.createElement('div');
+                iconBtns.className = 'icon-actions';
+
+                const btnEdit = document.createElement('button');
+                btnEdit.type = 'button';
+                btnEdit.className = 'btn-icon';
+                btnEdit.title = 'Editar função';
+                btnEdit.textContent = '✎';
+                btnEdit.addEventListener('click', () => openEditor(fn.id));
+
+                const btnDup = document.createElement('button');
+                btnDup.type = 'button';
+                btnDup.className = 'btn-icon';
+                btnDup.title = 'Duplicar função';
+                btnDup.textContent = '⧉';
+                btnDup.addEventListener('click', () => duplicateFunction(fn.id));
+
+                const btnDel = document.createElement('button');
+                btnDel.type = 'button';
+                btnDel.className = 'btn-icon danger';
+                btnDel.title = 'Excluir função';
+                btnDel.textContent = '🗑';
+                btnDel.addEventListener('click', () => requestDeleteFunction(fn));
+
+                iconBtns.appendChild(btnEdit);
+                iconBtns.appendChild(btnDup);
+                iconBtns.appendChild(btnDel);
+
+                actions.appendChild(slotBtns);
+                actions.appendChild(iconBtns);
+
+                card.appendChild(top);
+                card.appendChild(actions);
+                listEl.appendChild(card);
+            });
+        }
+
+        function duplicateFunction(id) {
+            const orig = roster.find(f => f.id === id);
+            if (!orig) return;
+            const copy = {
+                ...orig,
+                id: uid(),
+                nome: (orig.nome + ' (Cópia)').slice(0, 32)
+            };
+            roster.push(copy);
+            saveToStorage();
+            renderRoster();
+            showToast(`"${orig.nome}" duplicada!`);
+        }
+
+        function requestDeleteFunction(fn) {
+            openDialog(
+                'Excluir Função',
+                `Tem certeza que deseja excluir "${fn.nome}" (${fn.expressao})? Essa ação remove a função da biblioteca salva no navegador.`,
+                [
+                    { label: 'Cancelar', className: 'btn-secondary', onClick: closeDialog },
+                    {
+                        label: 'Excluir',
+                        className: 'btn-primary',
+                        style: 'background:linear-gradient(135deg,#ff4757,#e11d48); color:#fff;',
+                        onClick: () => {
+                            roster = roster.filter(item => item.id !== fn.id);
+                            if (selection.p1Id === fn.id) selection.p1Id = null;
+                            if (selection.p2Id === fn.id) selection.p2Id = null;
+                            saveToStorage();
+                            renderRoster();
+                            resetBattle(false);
+                            closeDialog();
+                            showToast('Função excluída.');
+                        }
+                    }
+                ]
+            );
+        }
+
+        /* =====================================================================
+           12. MODAL DO CRIADOR / EDITOR ("+") E COLINHA INTERATIVA
+           ===================================================================== */
+        const editorModal = document.getElementById('editorModal');
+        const inputExpr = document.getElementById('inputExpr');
+        const inputName = document.getElementById('inputName');
+        const inputColor = document.getElementById('inputColor');
+        const colorHexLabel = document.getElementById('colorHexLabel');
+        const inputHp = document.getElementById('inputHp');
+        const inputSpeed = document.getElementById('inputSpeed');
+        const inputRadius = document.getElementById('inputRadius');
+        const inputCollisionDmg = document.getElementById('inputCollisionDmg');
+        const inputCooldown = document.getElementById('inputCooldown');
+        const inputCode = document.getElementById('inputCode');
+        const syntaxFeedback = document.getElementById('syntaxFeedback');
+        const livePreviewCircle = document.getElementById('livePreviewCircle');
+
+        function updateLivePreview() {
+            const expr = inputExpr.value.trim() || 'f(x)';
+            const color = inputColor.value || '#00f0ff';
+            const r = clamp(Number(inputRadius.value) || 34, 16, 75);
+            const pxSize = clamp(Math.round(r * 1.85), 42, 74);
+
+            livePreviewCircle.textContent = expr;
+            livePreviewCircle.style.borderColor = color;
+            livePreviewCircle.style.boxShadow = `0 0 18px ${hexToRgba(color, 0.55)}`;
+            livePreviewCircle.style.width = `${pxSize}px`;
+            livePreviewCircle.style.height = `${pxSize}px`;
+            livePreviewCircle.style.fontSize = expr.length > 8 ? '10px' : (expr.length > 5 ? '11.5px' : '13px');
+            colorHexLabel.textContent = color.toLowerCase();
+        }
+
+        function openEditor(id = null) {
+            editingId = id;
+            const fn = id ? roster.find(f => f.id === id) : null;
+
+            document.getElementById('editorModalTitle').textContent = fn ? `✎ Editar Função — ${fn.nome}` : '✨ Nova Função';
+            inputExpr.value = fn ? fn.expressao : '';
+            inputName.value = fn ? fn.nome : '';
+            inputColor.value = fn ? fn.cor : '#00f0ff';
+            inputHp.value = fn ? fn.hp : 100;
+            inputSpeed.value = fn ? fn.velocidade : 220;
+            inputRadius.value = fn ? fn.raio : 34;
+            inputCollisionDmg.value = fn ? fn.danoColisao : 8;
+            inputCooldown.value = fn ? fn.cooldown : 3.5;
+            inputCode.value = fn ? fn.codigo : '';
+
+            syntaxFeedback.className = 'syntax-feedback';
+            syntaxFeedback.textContent = '';
+
+            updateLivePreview();
+            editorModal.classList.add('open');
+            inputExpr.focus();
+        }
+
+        function closeEditor() {
+            editorModal.classList.remove('open');
+            editingId = null;
+        }
+
+        function validateCodeSyntax(showSuccess = true) {
+            const code = inputCode.value;
+            try {
+                new Function('eu', 'inimigo', 'arena', code);
+                if (showSuccess) {
+                    syntaxFeedback.className = 'syntax-feedback ok';
+                    syntaxFeedback.textContent = code.trim()
+                        ? '✓ Sintaxe JavaScript válida! Pronta para a arena.'
+                        : '✓ Campo de poder vazio (válido — função lutará apenas por colisão).';
+                }
+                return true;
+            } catch (err) {
+                syntaxFeedback.className = 'syntax-feedback err';
+                syntaxFeedback.textContent = `✕ Erro de sintaxe: ${err.message}`;
+                return false;
+            }
+        }
+
+        function saveFromEditor() {
+            const expr = inputExpr.value.trim();
+            const nome = inputName.value.trim();
+
+            if (!expr) {
+                showToast('Preencha a Expressão no Círculo.');
+                inputExpr.focus();
+                return;
+            }
+            if (!nome) {
+                showToast('Preencha o Nome da Função.');
+                inputName.focus();
+                return;
+            }
+            if (!validateCodeSyntax(false)) {
+                showToast('Corrija o erro de sintaxe no código antes de salvar.');
+                return;
+            }
+
+            const blueprint = sanitizeFunctionBlueprint({
+                id: editingId || uid(),
+                expressao: expr,
+                nome,
+                cor: inputColor.value,
+                hp: inputHp.value,
+                velocidade: inputSpeed.value,
+                raio: inputRadius.value,
+                danoColisao: inputCollisionDmg.value,
+                cooldown: inputCooldown.value,
+                codigo: inputCode.value
+            });
+
+            if (editingId) {
+                const idx = roster.findIndex(f => f.id === editingId);
+                if (idx >= 0) roster[idx] = blueprint;
+                showToast(`"${blueprint.nome}" atualizada!`);
+            } else {
+                roster.push(blueprint);
+                // Auto-atribui P1 ou P2 se ainda estiverem vazios para agilizar o teste
+                if (!selection.p1Id) {
+                    selection.p1Id = blueprint.id;
+                } else if (!selection.p2Id) {
+                    selection.p2Id = blueprint.id;
+                }
+                showToast(`"${blueprint.nome}" criada!`);
+            }
+
+            saveToStorage();
+            renderRoster();
+            resetBattle(false);
+            closeEditor();
+        }
+
+        function insertSnippetIntoEditor(snippet) {
+            const start = inputCode.selectionStart;
+            const end = inputCode.selectionEnd;
+            const current = inputCode.value;
+            const needsNewline = start > 0 && current[start - 1] !== '\n' && snippet.endsWith(';');
+            const toInsert = (needsNewline ? '\n' : '') + snippet;
+
+            inputCode.value = current.slice(0, start) + toInsert + current.slice(end);
+            const nextPos = start + toInsert.length;
+            inputCode.selectionStart = inputCode.selectionEnd = nextPos;
+            inputCode.focus();
+
+            // Em telas pequenas, volta para a aba do editor após inserir
+            switchModalTab('config');
+            showToast('Comando inserido no editor!');
+        }
+
+        function buildAPIReferenceUI() {
+            const container = document.getElementById('apiReferenceList');
+            container.innerHTML = '';
+
+            API_SECTIONS.forEach(sec => {
+                const secEl = document.createElement('div');
+                secEl.className = 'api-section';
+
+                const title = document.createElement('div');
+                title.className = 'api-section-title ' + sec.styleClass;
+                title.textContent = sec.title;
+                secEl.appendChild(title);
+
+                if (sec.props && sec.props.length) {
+                    const chips = document.createElement('div');
+                    chips.className = 'api-props-chips';
+                    sec.props.forEach(prop => {
+                        const chip = document.createElement('button');
+                        chip.type = 'button';
+                        chip.className = 'api-chip';
+                        chip.textContent = prop;
+                        chip.title = 'Clique para inserir propriedade';
+                        chip.addEventListener('click', () => insertSnippetIntoEditor(prop));
+                        chips.appendChild(chip);
+                    });
+                    secEl.appendChild(chips);
+                }
+
+                sec.methods.forEach(m => {
+                    const item = document.createElement('button');
+                    item.type = 'button';
+                    item.className = 'api-item';
+                    item.innerHTML = `<span class="api-code"></span><span class="api-desc"></span>`;
+                    item.querySelector('.api-code').textContent = m.code;
+                    item.querySelector('.api-desc').textContent = m.desc;
+                    item.addEventListener('click', () => insertSnippetIntoEditor(m.code));
+                    secEl.appendChild(item);
+                });
+
+                container.appendChild(secEl);
+            });
+        }
+
+        function switchModalTab(tabName) {
+            document.querySelectorAll('.modal-tab-btn').forEach(b => {
+                b.classList.toggle('active', b.dataset.tab === tabName);
+            });
+            document.getElementById('modalColLeft').classList.toggle('tab-hidden', tabName !== 'config');
+            document.getElementById('modalColRight').classList.toggle('tab-hidden', tabName !== 'api');
+        }
+
+        /* =====================================================================
+           13. MODAL AUXILIAR DE CONFIRMAÇÃO (SUBSTITUI alert/confirm)
+           ===================================================================== */
+        const dialogModal = document.getElementById('dialogModal');
+
+        function openDialog(title, message, actions) {
+            document.getElementById('dialogTitle').textContent = title;
+            document.getElementById('dialogMessage').textContent = message;
+            const footer = document.getElementById('dialogActions');
+            footer.innerHTML = '';
+
+            actions.forEach(act => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = act.className || 'btn-secondary';
+                if (act.style) btn.setAttribute('style', act.style);
+                btn.textContent = act.label;
+                btn.addEventListener('click', act.onClick);
+                footer.appendChild(btn);
+            });
+
+            dialogModal.classList.add('open');
+        }
+
+        function closeDialog() {
+            dialogModal.classList.remove('open');
+        }
+
+        /* =====================================================================
+           14. EVENTOS E INICIALIZAÇÃO
+           ===================================================================== */
+        function bindEvents() {
+            window.addEventListener('resize', () => {
+                resizeCanvas();
+                renderArena();
+            });
+
+            // Botões de abrir criador
+            document.getElementById('btnOpenCreator').addEventListener('click', () => openEditor(null));
+            document.getElementById('btnOverlayCreate').addEventListener('click', () => openEditor(null));
+            document.getElementById('btnCloseEditor').addEventListener('click', closeEditor);
+            document.getElementById('btnCancelEditor').addEventListener('click', closeEditor);
+            document.getElementById('btnSaveFunction').addEventListener('click', saveFromEditor);
+            document.getElementById('btnValidateSyntax').addEventListener('click', () => validateCodeSyntax(true));
+
+            // Dialog auxiliar
+            document.getElementById('btnCloseDialog').addEventListener('click', closeDialog);
+
+            // Fechar modais clicando fora
+            editorModal.addEventListener('click', e => { if (e.target === editorModal) closeEditor(); });
+            dialogModal.addEventListener('click', e => { if (e.target === dialogModal) closeDialog(); });
+
+            // Abas do modal (mobile)
+            document.querySelectorAll('.modal-tab-btn').forEach(btn => {
+                btn.addEventListener('click', () => switchModalTab(btn.dataset.tab));
+            });
+
+            // Prévia ao vivo
+            [inputExpr, inputColor, inputRadius].forEach(el => el.addEventListener('input', updateLivePreview));
+
+            // Botões rápidos de cores neon
+            document.querySelectorAll('.swatch-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    inputColor.value = btn.dataset.color;
+                    updateLivePreview();
+                });
+            });
+
+            // Suporte à tecla Tab no editor de código
+            inputCode.addEventListener('keydown', e => {
+                if (e.key === 'Tab') {
+                    e.preventDefault();
+                    const s = inputCode.selectionStart;
+                    const end = inputCode.selectionEnd;
+                    inputCode.value = inputCode.value.slice(0, s) + '  ' + inputCode.value.slice(end);
+                    inputCode.selectionStart = inputCode.selectionEnd = s + 2;
+                }
+            });
+
+            // Exportar / Importar JSON
+            document.getElementById('btnExportJson').addEventListener('click', exportRosterJSON);
+            const importInput = document.getElementById('inputImportFile');
+            document.getElementById('btnImportJson').addEventListener('click', () => {
+                importInput.value = '';
+                importInput.click();
+            });
+            importInput.addEventListener('change', e => handleImportFile(e.target.files[0]));
+
+            // Controles da simulação
+            document.getElementById('btnPlayPause').addEventListener('click', () => {
+                sound.ensure();
+                if (!fighters[0] || !fighters[1]) return;
+                if (isGameOver) {
+                    resetBattle(true);
+                } else {
+                    isRunning = !isRunning;
+                    updatePlayButton();
+                }
+            });
+
+            document.getElementById('btnReset').addEventListener('click', () => {
+                sound.ensure();
+                resetBattle(false);
+            });
+
+            document.getElementById('btnRematch').addEventListener('click', () => {
+                sound.ensure();
+                resetBattle(true);
+            });
+
+            // Velocidade
+            document.querySelectorAll('.speed-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    simSpeed = parseFloat(btn.dataset.speed) || 1;
+                    document.querySelectorAll('.speed-btn').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                });
+            });
+
+            // Modo Automático / Manual (Teclas Q e P)
+            const btnPowerMode = document.getElementById('btnPowerMode');
+            const manualTriggers = document.getElementById('manualTriggers');
+            btnPowerMode.addEventListener('click', () => {
+                manualPowerMode = !manualPowerMode;
+                btnPowerMode.classList.toggle('manual-on', manualPowerMode);
+                btnPowerMode.textContent = manualPowerMode ? '🎮 Poder: Manual (Q / P)' : '⚡ Poder: Automático';
+                manualTriggers.classList.toggle('visible', manualPowerMode);
+                updateHUD();
+            });
+
+            document.getElementById('btnCastP1').addEventListener('click', () => {
+                if (isRunning && fighters[0] && fighters[1]) fighters[0].castPower(fighters[1]);
+            });
+            document.getElementById('btnCastP2').addEventListener('click', () => {
+                if (isRunning && fighters[0] && fighters[1]) fighters[1].castPower(fighters[0]);
+            });
+
+            // Atalhos de teclado Q e P (apenas quando não estiver digitando em input/textarea)
+            window.addEventListener('keydown', e => {
+                if (editorModal.classList.contains('open') || dialogModal.classList.contains('open')) {
+                    if (e.key === 'Escape') {
+                        closeEditor();
+                        closeDialog();
+                    }
+                    return;
+                }
+                const tag = (document.activeElement && document.activeElement.tagName) || '';
+                if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+                if (manualPowerMode && isRunning && !isGameOver && fighters[0] && fighters[1]) {
+                    const k = e.key.toLowerCase();
+                    if (k === 'q') fighters[0].castPower(fighters[1]);
+                    if (k === 'p') fighters[1].castPower(fighters[0]);
+                }
+            });
+
+            // Som
+            const btnSound = document.getElementById('btnSound');
+            btnSound.addEventListener('click', () => {
+                sound.enabled = !sound.enabled;
+                btnSound.textContent = sound.enabled ? '🔊 Som' : '🔇 Mudo';
+            });
+
+            // Console colapsável
+            const consolePanel = document.getElementById('consolePanel');
+            const btnToggleConsole = document.getElementById('btnToggleConsole');
+            const toggleConsole = () => {
+                consolePanel.classList.toggle('collapsed');
+                btnToggleConsole.textContent = consolePanel.classList.contains('collapsed') ? 'Expandir' : 'Recolher';
+            };
+            document.getElementById('consoleHeader').addEventListener('click', e => {
+                if (e.target.id === 'btnClearLog') return;
+                toggleConsole();
+            });
+            document.getElementById('btnClearLog').addEventListener('click', e => {
+                e.stopPropagation();
+                document.getElementById('consoleBody').innerHTML = '';
+            });
+        }
+
+        window.addEventListener('load', () => {
+            loadFromStorage();
+            buildAPIReferenceUI();
+            bindEvents();
+            resizeCanvas();
+            renderRoster();
+            resetBattle(false);
+            addLog('Sandbox iniciado. Crie suas funções no botão "+ Nova Função"!');
+            requestAnimationFrame(gameLoop);
+        });
+    })();
+    </script>
+</body>
+</html>
