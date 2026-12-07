@@ -1760,6 +1760,7 @@
         let zones = [];
         let orbits = [];
         let curves = [];
+        let barriers = [];
         let customObjects = [];
         let particles = [];
         let floatingTexts = [];
@@ -1814,6 +1815,10 @@
                     {
                         code: 'arena.criarObjeto({\n  x: eu.x,\n  y: eu.y,\n  raio: 28,\n  duracao: 5,\n  cor: eu.cor,\n  desenhar(ctx, obj) {\n    ctx.strokeStyle = obj.cor;\n    ctx.lineWidth = 3;\n    ctx.strokeRect(obj.x - 20, obj.y - 20, 40, 40);\n  },\n  atualizar(dt, obj, eu, inimigo) {\n    // lógica por frame\n  },\n  aoTocar(inimigo, eu, obj) {\n    inimigo.receberDano(14);\n  }\n});',
                         desc: 'Coringa para qualquer estrutura parada ou animada no canvas com desenho, física e toque customizados (alias: arena.objeto). Suporta dados, intervaloToque, destruirAoTocar e obj.destruir().'
+                    },
+                    {
+                        code: "arena.criarBarreira({ eixo: 'x', duracao: 4.5, refletirProjeteis: true, refletirCurvas: true, refletirCorporal: true });",
+                        desc: "Cria uma linha espelho (eixo: 'x', 'y' ou 'aleatorio', ou coordenadas x1,y1,x2,y2) que reflete ataques inimigos e devolve dano corporal (alias: arena.barreira)."
                     },
                     {
                         code: 'arena.paraCanvas(0, 0);',
@@ -1951,6 +1956,29 @@
             const cy = ay + u * dy;
             const dist = Math.hypot(px - cx, py - cy);
             return { x: cx, y: cy, u, dist };
+        }
+
+        function reflectPointAcrossLine(px, py, x1, y1, x2, y2) {
+            const dx = x2 - x1;
+            const dy = y2 - y1;
+            const lenSq = dx * dx + dy * dy;
+            if (lenSq < 1e-8) return { x: px, y: py };
+            const t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+            const projX = x1 + t * dx;
+            const projY = y1 + t * dy;
+            return {
+                x: 2 * projX - px,
+                y: 2 * projY - py
+            };
+        }
+
+        function segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+            const ccw = (p1x, p1y, p2x, p2y, p3x, p3y) =>
+                (p3y - p1y) * (p2x - p1x) > (p2y - p1y) * (p3x - p1x);
+            return (
+                ccw(ax, ay, cx, cy, dx, dy) !== ccw(bx, by, cx, cy, dx, dy) &&
+                ccw(ax, ay, bx, by, cx, cy) !== ccw(ax, ay, bx, by, dx, dy)
+            );
         }
 
         function showToast(msg) {
@@ -2273,10 +2301,32 @@
                 }
             }
 
-            receiveDamage(amount, silent = false) {
+            receiveDamage(amount, silent = false, meta = {}) {
                 if (isGameOver) return 0;
                 const dmg = Math.max(0, Number(amount) || 0);
                 if (dmg <= 0) return 0;
+
+                // Barreira refletora de dano corporal (ex: |x|)
+                if (!meta.refletido) {
+                    const activeBarrier = barriers.find(b => b.alive && b.owner === this && b.reflectBodyDamage);
+                    if (activeBarrier) {
+                        const enemy = meta.atacante || fighters[1 - this.slot];
+                        if (enemy && enemy !== this) {
+                            const dist = Math.hypot(enemy.x - this.x, enemy.y - this.y);
+                            const isBodyHit = meta.tipo === 'corporal' ||
+                                (meta.origem === 'direto' && dist <= this.radius + enemy.radius + 20);
+                            if (isBodyHit) {
+                                activeBarrier.flashTimer = 0.32;
+                                spawnFloatingText(this.x, this.y - this.radius - 10, '🪞 DEVOLVIDO!', activeBarrier.color);
+                                spawnParticles(this.x, this.y, activeBarrier.color, 18);
+                                sound.tone(740, 0.14, 'triangle', 0.08, 1080);
+                                addLog(`[${this.expressao}] 🪞 Barreira devolveu ${Math.round(dmg)} de dano corporal!`, 'power');
+                                enemy.receiveDamage(dmg, false, { refletido: true, atacante: this });
+                                return 0;
+                            }
+                        }
+                    }
+                }
 
                 if (this.invincibleTimer > 0) {
                     spawnFloatingText(this.x, this.y - this.radius - 6, 'IMUNE', '#ffe600');
@@ -2412,7 +2462,7 @@
             });
 
             const apiInimigo = {
-                receberDano: (valor) => enemy.receiveDamage(valor),
+                receberDano: (valor) => enemy.receiveDamage(valor, false, { origem: 'direto', atacante: self }),
                 empurrar: (forca = 380) => {
                     const f = clamp(Number(forca) || 380, 40, 1400);
                     const ang = Math.atan2(enemy.y - self.y, enemy.x - self.x);
@@ -2621,6 +2671,65 @@
                 return obj;
             }
 
+            function createBarrierInternal(opts = {}) {
+                if (barriers.length >= 20) return null;
+                let eixo = typeof opts.eixo === 'string' ? opts.eixo.toLowerCase() : null;
+                if (eixo === 'aleatorio' || eixo === 'random') {
+                    eixo = Math.random() < 0.5 ? 'x' : 'y';
+                }
+
+                let x1, y1, x2, y2, rotulo;
+                if (eixo === 'x' || eixo === 'abscissas') {
+                    x1 = 0;
+                    y1 = ARENA_H / 2;
+                    x2 = ARENA_W;
+                    y2 = ARENA_H / 2;
+                    rotulo = opts.rotulo || 'EIXO X';
+                } else if (eixo === 'y' || eixo === 'ordenadas') {
+                    x1 = ARENA_W / 2;
+                    y1 = 0;
+                    x2 = ARENA_W / 2;
+                    y2 = ARENA_H;
+                    rotulo = opts.rotulo || 'EIXO Y';
+                } else {
+                    x1 = Number.isFinite(Number(opts.x1)) ? Number(opts.x1) : 0;
+                    y1 = Number.isFinite(Number(opts.y1)) ? Number(opts.y1) : ARENA_H / 2;
+                    x2 = Number.isFinite(Number(opts.x2)) ? Number(opts.x2) : ARENA_W;
+                    y2 = Number.isFinite(Number(opts.y2)) ? Number(opts.y2) : ARENA_H / 2;
+                    rotulo = opts.rotulo || '';
+                }
+
+                const dur = clamp(Number(opts.duracao) || 4.5, 0.2, 30);
+                const barrier = {
+                    owner: self,
+                    target: enemy,
+                    apiEu,
+                    apiInimigo,
+                    apiArena,
+                    eixo,
+                    rotulo,
+                    x1, y1, x2, y2,
+                    thickness: clamp(Number(opts.espessura) || 7, 2, 30),
+                    duration: dur,
+                    maxDuration: dur,
+                    color: typeof opts.cor === 'string' && opts.cor.trim() ? opts.cor : self.cor,
+                    reflectProjectiles: opts.refletirProjeteis !== false,
+                    reflectCurves: opts.refletirCurvas !== false,
+                    reflectShockwaves: opts.refletirOndas !== false,
+                    reflectZones: opts.refletirZonas !== false,
+                    reflectOrbits: opts.refletirOrbitas !== false,
+                    reflectBodyDamage: opts.refletirCorporal !== false,
+                    blockEnemy: Boolean(opts.bloquearInimigo),
+                    flashTimer: 0.2,
+                    alive: true,
+                    destruir() {
+                        this.alive = false;
+                    }
+                };
+                barriers.push(barrier);
+                return barrier;
+            }
+
             const apiArena = {
                 largura: ARENA_W,
                 altura: ARENA_H,
@@ -2684,6 +2793,8 @@
                 curva: (opts = {}) => createCurveInternal(opts),
                 criarObjeto: (opts = {}) => createObjectInternal(opts),
                 objeto: (opts = {}) => createObjectInternal(opts),
+                criarBarreira: (opts = {}) => createBarrierInternal(opts),
+                barreira: (opts = {}) => createBarrierInternal(opts),
                 criarOrbita: (opts = {}) => {
                     const count = clamp(Math.round(Number(opts.quantidade) || 3), 1, 12);
                     const orbitR = clamp(Number(opts.raioOrbita) || 65, 24, 220);
@@ -2757,8 +2868,8 @@
                 if (f1.collisionCooldown <= 0 && f2.collisionCooldown <= 0) {
                     f1.collisionCooldown = 0.18;
                     f2.collisionCooldown = 0.18;
-                    if (f1.collisionDmg > 0) f2.receiveDamage(f1.collisionDmg, true);
-                    if (f2.collisionDmg > 0) f1.receiveDamage(f2.collisionDmg, true);
+                    if (f1.collisionDmg > 0) f2.receiveDamage(f1.collisionDmg, true, { tipo: 'corporal', atacante: f1 });
+                    if (f2.collisionDmg > 0) f1.receiveDamage(f2.collisionDmg, true, { tipo: 'corporal', atacante: f2 });
                     sound.collide();
                     screenShake = Math.max(screenShake, 0.22);
                     spawnParticles((f1.x + f2.x) / 2, (f1.y + f2.y) / 2, '#ffffff', 16);
@@ -2766,7 +2877,211 @@
             }
         }
 
+        function updateBarriers(dt) {
+            for (let i = barriers.length - 1; i >= 0; i--) {
+                const b = barriers[i];
+                b.duration -= dt;
+                if (b.flashTimer > 0) b.flashTimer = Math.max(0, b.flashTimer - dt);
+
+                if (!b.alive || b.duration <= 0) {
+                    barriers.splice(i, 1);
+                    continue;
+                }
+
+                const dx = b.x2 - b.x1;
+                const dy = b.y2 - b.y1;
+                const len = Math.hypot(dx, dy);
+                if (len < 1e-4) continue;
+                const nx = -dy / len;
+                const ny = dx / len;
+                const halfThick = b.thickness * 0.5;
+
+                // 0a. Refletir projéteis inimigos
+                if (b.reflectProjectiles) {
+                    for (let j = 0; j < projectiles.length; j++) {
+                        const p = projectiles[j];
+                        if (p.target !== b.owner) continue;
+                        const res = closestPointOnSegment(p.x, p.y, b.x1, b.y1, b.x2, b.y2);
+                        if (res.dist <= p.radius + halfThick + 2) {
+                            const dot = p.vx * nx + p.vy * ny;
+                            p.vx -= 2 * dot * nx;
+                            p.vy -= 2 * dot * ny;
+                            p.owner = b.owner;
+                            p.target = b.target;
+                            p.color = b.color;
+                            p.life = Math.max(p.life, 3.5);
+                            const mag = Math.hypot(p.vx, p.vy) || 1;
+                            p.x = res.x + (p.vx / mag) * (p.radius + halfThick + 4);
+                            p.y = res.y + (p.vy / mag) * (p.radius + halfThick + 4);
+                            b.flashTimer = 0.25;
+                            spawnParticles(res.x, res.y, b.color, 12);
+                            spawnFloatingText(res.x, res.y - 10, '🪞 REFLETIDO!', b.color);
+                            sound.tone(720, 0.1, 'triangle', 0.07, 980);
+                        }
+                    }
+                }
+
+                // 0b. Refletir curvas inimigas (ex: Parábola x²)
+                if (b.reflectCurves) {
+                    for (let j = 0; j < curves.length; j++) {
+                        const c = curves[j];
+                        if (!c.alive || c.target !== b.owner) continue;
+                        if (c._reflectedBy && c._reflectedBy.has(b)) continue;
+
+                        let touched = false;
+                        let hitX = (b.x1 + b.x2) / 2;
+                        let hitY = (b.y1 + b.y2) / 2;
+                        const tol = c.thickness * 0.5 + halfThick + 2;
+
+                        for (let k = 0; k < c.points.length - 1; k++) {
+                            const pa = c.points[k];
+                            const pb = c.points[k + 1];
+                            if (segmentsIntersect(pa.x, pa.y, pb.x, pb.y, b.x1, b.y1, b.x2, b.y2)) {
+                                touched = true;
+                                hitX = (pa.x + pb.x) * 0.5;
+                                hitY = (pa.y + pb.y) * 0.5;
+                                break;
+                            }
+                            const res = closestPointOnSegment(pa.x, pa.y, b.x1, b.y1, b.x2, b.y2);
+                            if (res.dist <= tol) {
+                                touched = true;
+                                hitX = res.x;
+                                hitY = res.y;
+                                break;
+                            }
+                        }
+
+                        if (touched) {
+                            if (!c._reflectedBy) c._reflectedBy = new Set();
+                            c._reflectedBy.add(b);
+                            c.points = c.points.map(pt => {
+                                const r = reflectPointAcrossLine(pt.x, pt.y, b.x1, b.y1, b.x2, b.y2);
+                                return { ...pt, x: r.x, y: r.y };
+                            });
+                            c.owner = b.owner;
+                            c.target = b.target;
+                            c.apiEu = b.apiEu;
+                            c.apiInimigo = b.apiInimigo;
+                            c.color = b.color;
+                            c.hitCooldown = 0;
+                            c.duration = Math.max(c.duration, 1.5);
+                            b.flashTimer = 0.3;
+                            spawnParticles(hitX, hitY, b.color, 18);
+                            spawnFloatingText(hitX, hitY - 12, '🪞 ESPELHADO!', b.color);
+                            sound.tone(680, 0.14, 'triangle', 0.08, 1020);
+                            addLog(`[${b.owner.expressao}] 🪞 Curva inimiga espelhada pela barreira!`, 'power');
+                        }
+                    }
+                }
+
+                // 0c. Refletir ondas de choque inimigas
+                if (b.reflectShockwaves) {
+                    for (let j = 0; j < shockwaves.length; j++) {
+                        const s = shockwaves[j];
+                        if (s.target !== b.owner) continue;
+                        if (s._reflectedBy && s._reflectedBy.has(b)) continue;
+                        const res = closestPointOnSegment(s.x, s.y, b.x1, b.y1, b.x2, b.y2);
+                        if (res.dist <= s.radius + halfThick) {
+                            if (!s._reflectedBy) s._reflectedBy = new Set();
+                            s._reflectedBy.add(b);
+                            const ref = reflectPointAcrossLine(s.x, s.y, b.x1, b.y1, b.x2, b.y2);
+                            s.x = clamp(ref.x, 0, ARENA_W);
+                            s.y = clamp(ref.y, 0, ARENA_H);
+                            s.owner = b.owner;
+                            s.target = b.target;
+                            s.color = b.color;
+                            s.hitApplied = false;
+                            b.flashTimer = 0.25;
+                            spawnParticles(res.x, res.y, b.color, 14);
+                            spawnFloatingText(res.x, res.y - 10, '🪞 ONDA REFLETIDA!', b.color);
+                            sound.tone(700, 0.12, 'triangle', 0.07, 980);
+                        }
+                    }
+                }
+
+                // 0d. Refletir zonas inimigas
+                if (b.reflectZones) {
+                    for (let j = 0; j < zones.length; j++) {
+                        const z = zones[j];
+                        if (!z.alive || z.target !== b.owner) continue;
+                        if (z._reflectedBy && z._reflectedBy.has(b)) continue;
+                        const res = closestPointOnSegment(z.x, z.y, b.x1, b.y1, b.x2, b.y2);
+                        if (res.dist <= z.radius + halfThick) {
+                            if (!z._reflectedBy) z._reflectedBy = new Set();
+                            z._reflectedBy.add(b);
+                            const ref = reflectPointAcrossLine(z.x, z.y, b.x1, b.y1, b.x2, b.y2);
+                            z.x = clamp(ref.x, 0, ARENA_W);
+                            z.y = clamp(ref.y, 0, ARENA_H);
+                            z.owner = b.owner;
+                            z.target = b.target;
+                            z.apiEu = b.apiEu;
+                            z.apiInimigo = b.apiInimigo;
+                            z.color = b.color;
+                            b.flashTimer = 0.25;
+                            spawnParticles(res.x, res.y, b.color, 14);
+                            spawnFloatingText(res.x, res.y - 10, '🪞 ZONA ESPELHADA!', b.color);
+                            sound.tone(660, 0.12, 'triangle', 0.07, 940);
+                        }
+                    }
+                }
+
+                // 0e. Refletir órbitas inimigas (converte em projétil refletido)
+                if (b.reflectOrbits) {
+                    for (let j = orbits.length - 1; j >= 0; j--) {
+                        const o = orbits[j];
+                        if (o.target !== b.owner) continue;
+                        const ox = o.owner.x + Math.cos(o.angle) * o.orbitRadius;
+                        const oy = o.owner.y + Math.sin(o.angle) * o.orbitRadius;
+                        const res = closestPointOnSegment(ox, oy, b.x1, b.y1, b.x2, b.y2);
+                        if (res.dist <= o.sphereRadius + halfThick + 2) {
+                            const ang = Math.atan2(b.target.y - oy, b.target.x - ox);
+                            projectiles.push({
+                                owner: b.owner,
+                                target: b.target,
+                                x: ox,
+                                y: oy,
+                                vx: Math.cos(ang) * 440,
+                                vy: Math.sin(ang) * 440,
+                                speed: 440,
+                                radius: o.sphereRadius,
+                                damage: o.damage,
+                                homing: false,
+                                color: b.color,
+                                life: 3.5,
+                                trail: []
+                            });
+                            orbits.splice(j, 1);
+                            b.flashTimer = 0.22;
+                            spawnParticles(res.x, res.y, b.color, 10);
+                            sound.tone(760, 0.1, 'triangle', 0.07, 1040);
+                        }
+                    }
+                }
+
+                // 0f. Opcional: rebater o próprio inimigo na barreira
+                if (b.blockEnemy && b.target) {
+                    const res = closestPointOnSegment(b.target.x, b.target.y, b.x1, b.y1, b.x2, b.y2);
+                    const minD = b.target.radius + halfThick;
+                    if (res.dist < minD) {
+                        const side = (b.target.x - res.x) * nx + (b.target.y - res.y) * ny >= 0 ? 1 : -1;
+                        b.target.x = res.x + nx * side * (minD + 1);
+                        b.target.y = res.y + ny * side * (minD + 1);
+                        const dot = b.target.vx * nx + b.target.vy * ny;
+                        if (dot * side < 0) {
+                            b.target.vx -= 2 * dot * nx;
+                            b.target.vy -= 2 * dot * ny;
+                            b.flashTimer = 0.2;
+                            sound.bounce();
+                        }
+                    }
+                }
+            }
+        }
+
         function updateArenaEffects(dt) {
+            // 0. Barreiras refletoras (rodam antes para interceptar ataques no mesmo frame)
+            updateBarriers(dt);
+
             // 1. Projéteis
             for (let i = projectiles.length - 1; i >= 0; i--) {
                 const p = projectiles[i];
@@ -3232,6 +3547,51 @@
             });
         }
 
+        function drawBarriers() {
+            barriers.forEach(b => {
+                const alpha = Math.min(1, b.duration / 0.45);
+                const flash = b.flashTimer > 0 ? Math.min(1, b.flashTimer / 0.25) : 0;
+
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                ctx.lineCap = 'round';
+
+                // Brilho externo da barreira espelho
+                ctx.shadowColor = flash > 0 ? '#ffffff' : b.color;
+                ctx.shadowBlur = 16 + flash * 18;
+                ctx.strokeStyle = flash > 0 ? '#ffffff' : b.color;
+                ctx.lineWidth = b.thickness + flash * 5;
+                ctx.beginPath();
+                ctx.moveTo(b.x1, b.y1);
+                ctx.lineTo(b.x2, b.y2);
+                ctx.stroke();
+
+                // Núcleo branco espelhado
+                ctx.shadowBlur = 0;
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+                ctx.lineWidth = Math.max(2, b.thickness * 0.35);
+                ctx.beginPath();
+                ctx.moveTo(b.x1, b.y1);
+                ctx.lineTo(b.x2, b.y2);
+                ctx.stroke();
+
+                // Etiqueta discreta da barreira (ex: EIXO X / EIXO Y)
+                if (b.rotulo) {
+                    const lx = b.eixo === 'x' ? ARENA_W - 64 : (b.eixo === 'y' ? ARENA_W / 2 + 44 : (b.x1 + b.x2) / 2);
+                    const ly = b.eixo === 'x' ? ARENA_H / 2 - 14 : (b.eixo === 'y' ? 24 : (b.y1 + b.y2) / 2 - 14);
+                    ctx.font = '800 10px "JetBrains Mono", Consolas, monospace';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillStyle = b.color;
+                    ctx.shadowColor = '#000000';
+                    ctx.shadowBlur = 6;
+                    ctx.fillText(`🪞 ${b.rotulo}`, lx, ly);
+                }
+
+                ctx.restore();
+            });
+        }
+
         function drawCustomObjects() {
             customObjects.forEach(obj => {
                 const alpha = Math.min(1, obj.duration / 0.35);
@@ -3291,6 +3651,9 @@
 
             // 2. Curvas matemáticas paradas
             drawCurves();
+
+            // 2b. Barreiras refletoras
+            drawBarriers();
 
             // 3. Objetos customizados
             drawCustomObjects();
@@ -3489,6 +3852,7 @@
             zones = [];
             orbits = [];
             curves = [];
+            barriers = [];
             customObjects = [];
             particles = [];
             floatingTexts = [];
