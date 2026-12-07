@@ -3042,8 +3042,9 @@
                         f2.x -= nx * overlap;
                         f2.y -= ny * overlap;
                         f1.receiveDamage(1, true, { tipo: 'corporal', atacante: f2 });
-                    } else if (f1.collisionDmg > 0) {
-                        f2.receiveDamage(f1.collisionDmg, true, { tipo: 'corporal', atacante: f1 });
+                    } else {
+                        const f1Dmg = f1.customBodyDmg !== null ? f1.customBodyDmg : f1.collisionDmg;
+                        if (f1Dmg > 0) f2.receiveDamage(f1Dmg, true, { tipo: 'corporal', atacante: f1 });
                     }
 
                     if (f2PhasePass) {
@@ -3052,8 +3053,9 @@
                         f2.x += nx * overlap;
                         f2.y += ny * overlap;
                         f2.receiveDamage(1, true, { tipo: 'corporal', atacante: f1 });
-                    } else if (f2.collisionDmg > 0) {
-                        f1.receiveDamage(f2.collisionDmg, true, { tipo: 'corporal', atacante: f2 });
+                    } else {
+                        const f2Dmg = f2.customBodyDmg !== null ? f2.customBodyDmg : f2.collisionDmg;
+                        if (f2Dmg > 0) f1.receiveDamage(f2Dmg, true, { tipo: 'corporal', atacante: f2 });
                     }
 
                     sound.collide();
