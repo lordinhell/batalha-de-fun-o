@@ -1981,6 +1981,97 @@
             );
         }
 
+        function splitCurveByBarrier(points, originX, originY, x1, y1, x2, y2) {
+            const dx = x2 - x1;
+            const dy = y2 - y1;
+            const lenSq = dx * dx + dy * dy;
+            const len = Math.sqrt(lenSq);
+            if (len < 1e-4) return null;
+
+            const nx = -dy / len;
+            const ny = dx / len;
+            const signedDist = (px, py) => (px - x1) * nx + (py - y1) * ny;
+            const segParam = (px, py) => ((px - x1) * dx + (py - y1) * dy) / lenSq;
+
+            let origS = signedDist(originX, originY);
+            if (Math.abs(origS) < 1e-3 && points.length > 0) {
+                origS = signedDist(points[0].x, points[0].y);
+            }
+            const casterSign = origS >= 0 ? 1 : -1;
+
+            const eps = 1e-3;
+            const normalPieces = [];
+            const reflectedPieces = [];
+            const hitPoints = [];
+            let touchedSegment = false;
+
+            const flush = (piece, isFar) => {
+                if (piece.length >= 2) {
+                    if (isFar) reflectedPieces.push(piece);
+                    else normalPieces.push(piece);
+                }
+            };
+
+            let current = [];
+            let currentIsFar = false;
+
+            for (let i = 0; i < points.length; i++) {
+                const p = points[i];
+                const s = signedDist(p.x, p.y) * casterSign;
+                const isFar = s < -eps;
+
+                if (i === 0) {
+                    current = [{ ...p }];
+                    currentIsFar = isFar;
+                    continue;
+                }
+
+                const prev = points[i - 1];
+                const sPrev = signedDist(prev.x, prev.y) * casterSign;
+                const prevIsFar = sPrev < -eps;
+
+                if (isFar === prevIsFar) {
+                    current.push({ ...p });
+                } else {
+                    const denom = sPrev - s;
+                    const alpha = Math.abs(denom) < 1e-9 ? 0.5 : clamp(sPrev / denom, 0, 1);
+                    const inter = {
+                        x: prev.x + alpha * (p.x - prev.x),
+                        y: prev.y + alpha * (p.y - prev.y),
+                        dano: prev.dano + alpha * (p.dano - prev.dano),
+                        t: prev.t + alpha * (p.t - prev.t)
+                    };
+                    const u = segParam(inter.x, inter.y);
+                    if (u >= -0.02 && u <= 1.02) {
+                        touchedSegment = true;
+                        hitPoints.push({ x: inter.x, y: inter.y });
+                    }
+                    current.push({ ...inter });
+                    flush(current, currentIsFar);
+                    current = [{ ...inter }, { ...p }];
+                    currentIsFar = isFar;
+                }
+            }
+            flush(current, currentIsFar);
+
+            if (!touchedSegment || reflectedPieces.length === 0) {
+                return null;
+            }
+
+            const mirroredReflected = reflectedPieces.map(piece =>
+                piece.map(pt => {
+                    const r = reflectPointAcrossLine(pt.x, pt.y, x1, y1, x2, y2);
+                    return { ...pt, x: r.x, y: r.y };
+                })
+            );
+
+            return {
+                normalPieces,
+                reflectedPieces: mirroredReflected,
+                hitPoints
+            };
+        }
+
         function showToast(msg) {
             const el = document.getElementById('toast');
             el.textContent = msg;
@@ -2647,6 +2738,8 @@
                     apiEu,
                     apiInimigo,
                     apiArena,
+                    originX: Number.isFinite(Number(opts.origemX)) ? Number(opts.origemX) : self.x,
+                    originY: Number.isFinite(Number(opts.origemY)) ? Number(opts.origemY) : self.y,
                     points: parsedPoints,
                     minDamage: minD,
                     maxDamage: maxD,
@@ -3000,55 +3093,63 @@
                     }
                 }
 
-                // 0b. Refletir curvas inimigas (ex: Parábola x²)
+                // 0b. Refletir apenas o trecho de curvas inimigas que atravessou a barreira (ex: Parábola x²)
                 if (b.reflectCurves) {
+                    const spawnedCurves = [];
                     for (let j = 0; j < curves.length; j++) {
                         const c = curves[j];
                         if (!c.alive || c.target !== b.owner) continue;
                         if (c._reflectedBy && c._reflectedBy.has(b)) continue;
 
-                        let touched = false;
-                        let hitX = (b.x1 + b.x2) / 2;
-                        let hitY = (b.y1 + b.y2) / 2;
-                        const tol = c.thickness * 0.5 + halfThick + 2;
+                        const origX = Number.isFinite(c.originX) ? c.originX : c.owner.x;
+                        const origY = Number.isFinite(c.originY) ? c.originY : c.owner.y;
+                        const split = splitCurveByBarrier(c.points, origX, origY, b.x1, b.y1, b.x2, b.y2);
+                        if (!split) continue;
 
-                        for (let k = 0; k < c.points.length - 1; k++) {
-                            const pa = c.points[k];
-                            const pb = c.points[k + 1];
-                            if (segmentsIntersect(pa.x, pa.y, pb.x, pb.y, b.x1, b.y1, b.x2, b.y2)) {
-                                touched = true;
-                                hitX = (pa.x + pb.x) * 0.5;
-                                hitY = (pa.y + pb.y) * 0.5;
-                                break;
-                            }
-                            const res = closestPointOnSegment(pa.x, pa.y, b.x1, b.y1, b.x2, b.y2);
-                            if (res.dist <= tol) {
-                                touched = true;
-                                hitX = res.x;
-                                hitY = res.y;
-                                break;
-                            }
-                        }
+                        const prevSet = c._reflectedBy ? new Set(c._reflectedBy) : new Set();
+                        prevSet.add(b);
+                        c.alive = false;
 
-                        if (touched) {
-                            if (!c._reflectedBy) c._reflectedBy = new Set();
-                            c._reflectedBy.add(b);
-                            c.points = c.points.map(pt => {
-                                const r = reflectPointAcrossLine(pt.x, pt.y, b.x1, b.y1, b.x2, b.y2);
-                                return { ...pt, x: r.x, y: r.y };
+                        // Mantém intacto tudo que ficou antes de encostar na linha (dono e cor originais)
+                        split.normalPieces.forEach(pts => {
+                            spawnedCurves.push({
+                                ...c,
+                                points: pts,
+                                alive: true,
+                                _reflectedBy: new Set(prevSet)
                             });
-                            c.owner = b.owner;
-                            c.target = b.target;
-                            c.apiEu = b.apiEu;
-                            c.apiInimigo = b.apiInimigo;
-                            c.color = b.color;
-                            c.hitCooldown = 0;
-                            c.duration = Math.max(c.duration, 1.5);
-                            b.flashTimer = 0.3;
-                            spawnParticles(hitX, hitY, b.color, 18);
-                            spawnFloatingText(hitX, hitY - 12, '🪞 ESPELHADO!', b.color);
-                            sound.tone(680, 0.14, 'triangle', 0.08, 1020);
-                            addLog(`[${b.owner.expressao}] 🪞 Curva inimiga espelhada pela barreira!`, 'power');
+                        });
+
+                        // Apenas os trechos que bateram/cruzaram a linha são refletidos e causam dano no inimigo
+                        split.reflectedPieces.forEach(pts => {
+                            spawnedCurves.push({
+                                ...c,
+                                owner: b.owner,
+                                target: b.target,
+                                apiEu: b.apiEu,
+                                apiInimigo: b.apiInimigo,
+                                originX: pts[0].x,
+                                originY: pts[0].y,
+                                points: pts,
+                                color: b.color,
+                                hitCooldown: 0,
+                                duration: Math.max(c.duration, 1.5),
+                                alive: true,
+                                _reflectedBy: new Set(prevSet)
+                            });
+                        });
+
+                        b.flashTimer = 0.3;
+                        const firstHit = split.hitPoints[0] || { x: (b.x1 + b.x2) / 2, y: (b.y1 + b.y2) / 2 };
+                        split.hitPoints.forEach(hp => spawnParticles(hp.x, hp.y, b.color, 14));
+                        spawnFloatingText(firstHit.x, firstHit.y - 12, '🪞 DEFLETIDO!', b.color);
+                        sound.tone(680, 0.14, 'triangle', 0.08, 1020);
+                        addLog(`[${b.owner.expressao}] 🪞 Trecho da curva inimiga refletido na barreira!`, 'power');
+                    }
+
+                    if (spawnedCurves.length > 0) {
+                        for (let s = 0; s < spawnedCurves.length; s++) {
+                            curves.push(spawnedCurves[s]);
                         }
                     }
                 }
