@@ -2296,6 +2296,8 @@
                 this.shield = 0;
                 this.speedMult = 1;
                 this.speedMultTimer = 0;
+                this.speedCap = 4;
+                this.phaseDodgeChance = 0;
                 this.sizeMult = 1;
                 this.sizeMultTimer = 0;
                 this.invincibleTimer = 0;
@@ -2311,10 +2313,13 @@
             }
 
             update(dt, enemy) {
-                // Timers de efeitos
+                // Timers de efeitos (speedMultTimer < 0 indica bônus permanente da partida)
                 if (this.speedMultTimer > 0) {
                     this.speedMultTimer -= dt;
-                    if (this.speedMultTimer <= 0) this.speedMult = 1;
+                    if (this.speedMultTimer <= 0) {
+                        this.speedMult = 1;
+                        this.speedMultTimer = 0;
+                    }
                 }
                 if (this.sizeMultTimer > 0) {
                     this.sizeMultTimer -= dt;
@@ -2436,6 +2441,30 @@
                     }
                 }
 
+                if (this.phaseDodgeChance > 0 && Math.random() < this.phaseDodgeChance) {
+                    this.collisionCooldown = Math.max(this.collisionCooldown, 0.22);
+                    const enemy = meta.atacante || fighters[1 - this.slot];
+                    if (enemy && enemy !== this && meta.tipo === 'corporal') {
+                        // Permite atravessar reto pelo inimigo sem rebater nem tomar dano
+                        const dx = enemy.x - this.x;
+                        const dy = enemy.y - this.y;
+                        const dist = Math.hypot(dx, dy);
+                        const minDist = this.radius + enemy.radius;
+                        if (dist < minDist) {
+                            const spd = Math.max(this.targetSpeed, Math.hypot(this.vx, this.vy), 180);
+                            const ang = Math.atan2(this.vy, this.vx);
+                            this.vx = Math.cos(ang) * spd;
+                            this.vy = Math.sin(ang) * spd;
+                            this.x = clamp(enemy.x + Math.cos(ang) * (minDist + 3), this.radius, ARENA_W - this.radius);
+                            this.y = clamp(enemy.y + Math.sin(ang) * (minDist + 3), this.radius, ARENA_H - this.radius);
+                        }
+                    }
+                    spawnFloatingText(this.x, this.y - this.radius - 8, '⚡ ATRAVESSOU', '#00f0ff');
+                    spawnParticles(this.x, this.y, this.cor, 10);
+                    sound.tone(880, 0.09, 'sine', 0.06, 1240);
+                    return 0;
+                }
+
                 if (this.invincibleTimer > 0) {
                     spawnFloatingText(this.x, this.y - this.radius - 6, 'IMUNE', '#ffe600');
                     return 0;
@@ -2544,8 +2573,11 @@
                     spawnParticles(self.x, self.y, '#ffffff', 16);
                 },
                 multiplicarVelocidade: (fator = 1.5, segundos = 3) => {
-                    self.speedMult = clamp(Number(fator) || 1.5, 0.2, 4);
-                    self.speedMultTimer = clamp(Number(segundos) || 3, 0.2, 20);
+                    const dur = Number(segundos);
+                    const maxMult = dur < 0 ? 50 : 4;
+                    self.speedCap = Math.max(self.speedCap, maxMult);
+                    self.speedMult = clamp(Number(fator) || 1.5, 0.2, maxMult);
+                    self.speedMultTimer = dur < 0 ? -1 : clamp(dur || 3, 0.2, 20);
                 },
                 alterarTamanho: (fator = 1.35, segundos = 3) => {
                     self.sizeMult = clamp(Number(fator) || 1.35, 0.35, 3);
@@ -2580,6 +2612,10 @@
                 aoRefletirCorporal: {
                     get: () => self.onBodyReflected,
                     set: fn => { self.onBodyReflected = typeof fn === 'function' ? fn : null; }
+                },
+                chanceIgnorarDano: {
+                    get: () => self.phaseDodgeChance,
+                    set: v => { self.phaseDodgeChance = clamp(Number(v) || 0, 0, 1); }
                 }
             });
 
@@ -2985,7 +3021,10 @@
                 const rvy = f2.vy - f1.vy;
                 const relVel = rvx * nx + rvy * ny;
 
-                if (relVel < 0) {
+                const f1PhasePass = f1.phaseDodgeChance > 0 && f1.collisionCooldown <= 0 && Math.random() < f1.phaseDodgeChance;
+                const f2PhasePass = f2.phaseDodgeChance > 0 && f2.collisionCooldown <= 0 && Math.random() < f2.phaseDodgeChance;
+
+                if (relVel < 0 && !f1PhasePass && !f2PhasePass) {
                     const impulse = -relVel;
                     f1.vx -= impulse * nx;
                     f1.vy -= impulse * ny;
@@ -2996,8 +3035,27 @@
                 if (f1.collisionCooldown <= 0 && f2.collisionCooldown <= 0) {
                     f1.collisionCooldown = 0.18;
                     f2.collisionCooldown = 0.18;
-                    if (f1.collisionDmg > 0) f2.receiveDamage(f1.collisionDmg, true, { tipo: 'corporal', atacante: f1 });
-                    if (f2.collisionDmg > 0) f1.receiveDamage(f2.collisionDmg, true, { tipo: 'corporal', atacante: f2 });
+                    if (f1PhasePass) {
+                        // Desfaz separação para f1 passar reto pelo dano corporal sem sofrer dano
+                        f1.x += nx * overlap;
+                        f1.y += ny * overlap;
+                        f2.x -= nx * overlap;
+                        f2.y -= ny * overlap;
+                        f1.receiveDamage(1, true, { tipo: 'corporal', atacante: f2 });
+                    } else if (f1.collisionDmg > 0) {
+                        f2.receiveDamage(f1.collisionDmg, true, { tipo: 'corporal', atacante: f1 });
+                    }
+
+                    if (f2PhasePass) {
+                        f1.x -= nx * overlap;
+                        f1.y -= ny * overlap;
+                        f2.x += nx * overlap;
+                        f2.y += ny * overlap;
+                        f2.receiveDamage(1, true, { tipo: 'corporal', atacante: f1 });
+                    } else if (f2.collisionDmg > 0) {
+                        f1.receiveDamage(f2.collisionDmg, true, { tipo: 'corporal', atacante: f2 });
+                    }
+
                     sound.collide();
                     screenShake = Math.max(screenShake, 0.22);
                     spawnParticles((f1.x + f2.x) / 2, (f1.y + f2.y) / 2, '#ffffff', 16);
