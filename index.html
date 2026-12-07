@@ -1272,6 +1272,11 @@
             border-left-color: var(--accent-purple);
         }
 
+        .api-section-title.structures {
+            background: rgba(0, 255, 136, 0.12);
+            border-left-color: var(--accent-green);
+        }
+
         .api-item {
             text-align: left;
             width: 100%;
@@ -1298,6 +1303,7 @@
             font-weight: 700;
             color: #7dd3fc;
             word-break: break-word;
+            white-space: pre-wrap;
         }
 
         .api-desc {
@@ -1741,6 +1747,7 @@
         // Resolução lógica da arena cartesiana (escalada com nitidez no canvas)
         const ARENA_W = 800;
         const ARENA_H = 525;
+        const GRID_STEP = 40; // 1 unidade cartesiana = 40 px
 
         let roster = []; // Começa SEMPRE vazio caso não exista nada no localStorage
         let selection = { p1Id: null, p2Id: null };
@@ -1752,6 +1759,8 @@
         let shockwaves = [];
         let zones = [];
         let orbits = [];
+        let curves = [];
+        let customObjects = [];
         let particles = [];
         let floatingTexts = [];
 
@@ -1784,7 +1793,7 @@
             {
                 title: 'Objeto inimigo (oponente)',
                 styleClass: 'enemy',
-                props: ['inimigo.x', 'inimigo.y', 'inimigo.vx', 'inimigo.vy', 'inimigo.hp', 'inimigo.maxHp'],
+                props: ['inimigo.x', 'inimigo.y', 'inimigo.vx', 'inimigo.vy', 'inimigo.hp', 'inimigo.maxHp', 'inimigo.raio', 'inimigo.escudo', 'inimigo.cor'],
                 methods: [
                     { code: 'inimigo.receberDano(12);', desc: 'Causa dano direto ao inimigo.' },
                     { code: 'inimigo.empurrar(380);', desc: 'Afasta o inimigo para longe de você.' },
@@ -1794,13 +1803,36 @@
                 ]
             },
             {
-                title: 'Objeto arena (campo e efeitos)',
+                title: 'Estruturas Complexas & Geometria (arena)',
+                styleClass: 'structures',
+                props: ['arena.centroX', 'arena.centroY', 'arena.escala', 'arena.anguloParaInimigo()'],
+                methods: [
+                    {
+                        code: 'arena.criarCurva({ pontos: [{ x: eu.x - 40, y: eu.y, dano: 20 }, { x: eu.x, y: eu.y + 30, dano: 5 }, { x: eu.x + 40, y: eu.y, dano: 20 }], duracao: 4, espessura: 8, cor: eu.cor, intervaloDano: 0.45 });',
+                        desc: 'Cria uma curva/linha contínua parada no campo com colisão exata e dano interpolado por ponto (alias: arena.curva). Aceita dano fixo, por ponto, destruirAoTocar, empurrao e aoTocar(inimigo, eu, info).'
+                    },
+                    {
+                        code: 'arena.criarObjeto({\n  x: eu.x,\n  y: eu.y,\n  raio: 28,\n  duracao: 5,\n  cor: eu.cor,\n  desenhar(ctx, obj) {\n    ctx.strokeStyle = obj.cor;\n    ctx.lineWidth = 3;\n    ctx.strokeRect(obj.x - 20, obj.y - 20, 40, 40);\n  },\n  atualizar(dt, obj, eu, inimigo) {\n    // lógica por frame\n  },\n  aoTocar(inimigo, eu, obj) {\n    inimigo.receberDano(14);\n  }\n});',
+                        desc: 'Coringa para qualquer estrutura parada ou animada no canvas com desenho, física e toque customizados (alias: arena.objeto). Suporta dados, intervaloToque, destruirAoTocar e obj.destruir().'
+                    },
+                    {
+                        code: 'arena.paraCanvas(0, 0);',
+                        desc: 'Converte coordenadas cartesianas (cx, cy) — origem no centro, +Y para cima — para pixels { x, y } do canvas.'
+                    },
+                    {
+                        code: 'arena.paraCartesiano(eu.x, eu.y);',
+                        desc: 'Converte pixels (x, y) do canvas para coordenadas cartesianas { x, y }.'
+                    }
+                ]
+            },
+            {
+                title: 'Objeto arena (projéteis, zonas e efeitos)',
                 styleClass: 'arena',
                 props: ['arena.largura', 'arena.altura', 'arena.distancia()'],
                 methods: [
                     {
                         code: 'arena.atirarProjetil({ dano: 12, velocidade: 420, raio: 7, teleguiado: false, cor: eu.cor });',
-                        desc: 'Dispara um projétil na direção do inimigo (pode ser teleguiado).'
+                        desc: 'Dispara um projétil na direção do inimigo (pode ser teleguiado e aceita angulo).'
                     },
                     {
                         code: 'arena.dispararRajada(5, { dano: 7, velocidade: 380, abertura: 0.8 });',
@@ -1815,8 +1847,8 @@
                         desc: 'Cria um anel expansivo em volta de eu que causa dano e empurra.'
                     },
                     {
-                        code: 'arena.criarZona({ x: inimigo.x, y: inimigo.y, raio: 70, duracao: 4, danoPorSegundo: 10 });',
-                        desc: 'Cria uma área persistente no plano que causa dano contínuo.'
+                        code: 'arena.criarZona({ x: inimigo.x, y: inimigo.y, raio: 70, duracao: 4, danoPorSegundo: 10, destruirAoTocar: false });',
+                        desc: 'Cria uma área circular persistente parada (alias: arena.zona). Aceita danoPorSegundo ou dano fixo, intervaloDano, empurrao, puxao, destruirAoTocar e aoTocar(inimigo, eu, zona).'
                     },
                     {
                         code: 'arena.criarOrbita({ quantidade: 3, raioOrbita: 65, duracao: 5, dano: 10 });',
@@ -1896,7 +1928,7 @@
         const sound = new SoundSynth();
 
         /* =====================================================================
-           4. UTILITÁRIOS
+           4. UTILITÁRIOS E GEOMETRIA
            ===================================================================== */
         function clamp(val, min, max) {
             if (!Number.isFinite(val)) return min;
@@ -1905,6 +1937,20 @@
 
         function uid() {
             return 'fn_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+        }
+
+        function closestPointOnSegment(px, py, ax, ay, bx, by) {
+            const dx = bx - ax;
+            const dy = by - ay;
+            const lenSq = dx * dx + dy * dy;
+            let u = 0;
+            if (lenSq > 1e-8) {
+                u = clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0, 1);
+            }
+            const cx = ax + u * dx;
+            const cy = ay + u * dy;
+            const dist = Math.hypot(px - cx, py - cy);
+            return { x: cx, y: cy, u, dist };
         }
 
         function showToast(msg) {
@@ -1935,6 +1981,20 @@
 
             while (body.children.length > 60) {
                 body.removeChild(body.lastChild);
+            }
+        }
+
+        function runSafeHook(entity, hookName, fn, args, owner) {
+            if (typeof fn !== 'function') return;
+            if (!entity._failedHooks) entity._failedHooks = new Set();
+            if (entity._failedHooks.has(hookName)) return;
+            try {
+                fn(...args);
+            } catch (err) {
+                entity._failedHooks.add(hookName);
+                const tag = owner ? (owner.slot === 0 ? 'P1' : 'P2') : '?';
+                const label = owner ? `${tag} (${owner.nome})` : 'Objeto';
+                addLog(`Erro em ${hookName} de ${label}: ${err.message}`, 'error');
             }
         }
 
@@ -2155,7 +2215,6 @@
                         this.vx = Math.cos(rnd) * desired;
                         this.vy = Math.sin(rnd) * desired;
                     } else if (mag > desired) {
-                        // Desacelera excesso de impulso suavemente para manter o dash perceptível
                         const nextMag = desired + (mag - desired) * Math.exp(-dt * 3.2);
                         this.vx = (this.vx / mag) * nextMag;
                         this.vy = (this.vy / mag) * nextMag;
@@ -2264,7 +2323,6 @@
                 if (isGameOver || !enemy || this.cooldownTimer > 0) return false;
                 this.cooldownTimer = this.cooldownMax;
 
-                // Se não houver código customizado, apenas sinaliza
                 const code = this.codigo.trim();
                 if (!code) {
                     return true;
@@ -2382,12 +2440,15 @@
             };
 
             Object.defineProperties(apiInimigo, {
-                x:     { get: () => enemy.x },
-                y:     { get: () => enemy.y },
-                vx:    { get: () => enemy.vx },
-                vy:    { get: () => enemy.vy },
-                hp:    { get: () => enemy.hp },
-                maxHp: { get: () => enemy.maxHp }
+                x:      { get: () => enemy.x },
+                y:      { get: () => enemy.y },
+                vx:     { get: () => enemy.vx },
+                vy:     { get: () => enemy.vy },
+                hp:     { get: () => enemy.hp },
+                maxHp:  { get: () => enemy.maxHp },
+                raio:   { get: () => enemy.radius },
+                escudo: { get: () => enemy.shield },
+                cor:    { get: () => enemy.cor }
             });
 
             function spawnSingleProjectile(angle, opts = {}) {
@@ -2414,10 +2475,168 @@
                 });
             }
 
+            function createZoneInternal(opts = {}) {
+                if (zones.length >= 30) return null;
+                const zx = Number.isFinite(Number(opts.x)) ? clamp(Number(opts.x), 0, ARENA_W) : enemy.x;
+                const zy = Number.isFinite(Number(opts.y)) ? clamp(Number(opts.y), 0, ARENA_H) : enemy.y;
+                const dur = clamp(Number(opts.duracao) || 4, 0.2, 30);
+                const hasDirectDmg = opts.dano !== undefined && opts.dano !== null && Number.isFinite(Number(opts.dano));
+                const zoneObj = {
+                    owner: self,
+                    target: enemy,
+                    apiEu,
+                    apiInimigo,
+                    apiArena,
+                    x: zx,
+                    y: zy,
+                    radius: clamp(Number(opts.raio) || 70, 14, 280),
+                    duration: dur,
+                    maxDuration: dur,
+                    dps: hasDirectDmg ? 0 : clamp(Number(opts.danoPorSegundo ?? 10), 0, 300),
+                    directDamage: hasDirectDmg ? clamp(Number(opts.dano), 0, 500) : null,
+                    hitInterval: clamp(Number(opts.intervaloDano) || 0.4, 0.05, 10),
+                    destroyOnHit: Boolean(opts.destruirAoTocar),
+                    knockback: clamp(Number(opts.empurrao) || 0, 0, 1400),
+                    pull: clamp(Number(opts.puxao) || 0, 0, 1400),
+                    color: typeof opts.cor === 'string' && opts.cor.trim() ? opts.cor : self.cor,
+                    onTouch: typeof opts.aoTocar === 'function' ? opts.aoTocar : null,
+                    tickAcc: 0,
+                    hitCooldown: 0,
+                    alive: true
+                };
+                zones.push(zoneObj);
+                return zoneObj;
+            }
+
+            function createCurveInternal(opts = {}) {
+                if (curves.length >= 40) return null;
+                if (!Array.isArray(opts.pontos) || opts.pontos.length < 2) {
+                    throw new Error('arena.criarCurva precisa de "pontos" com pelo menos 2 coordenadas { x, y }.');
+                }
+
+                const defaultDmg = typeof opts.dano === 'function'
+                    ? null
+                    : clamp(Number(opts.dano ?? 12), 0, 500);
+                const dmgFn = typeof opts.dano === 'function' ? opts.dano : null;
+                const total = Math.min(opts.pontos.length, 240);
+                const parsedPoints = [];
+                let minD = Infinity;
+                let maxD = -Infinity;
+
+                for (let i = 0; i < total; i++) {
+                    const raw = opts.pontos[i];
+                    let px, py, pd;
+                    if (Array.isArray(raw)) {
+                        px = Number(raw[0]);
+                        py = Number(raw[1]);
+                        pd = raw[2] !== undefined ? Number(raw[2]) : undefined;
+                    } else if (raw && typeof raw === 'object') {
+                        px = Number(raw.x);
+                        py = Number(raw.y);
+                        pd = raw.dano !== undefined ? Number(raw.dano) : undefined;
+                    } else {
+                        continue;
+                    }
+                    if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
+
+                    const t = total > 1 ? i / (total - 1) : 0;
+                    let pointDmg;
+                    if (Number.isFinite(pd)) {
+                        pointDmg = clamp(pd, 0, 500);
+                    } else if (dmgFn) {
+                        const res = Number(dmgFn(t, { x: px, y: py }, i));
+                        pointDmg = clamp(Number.isFinite(res) ? res : 12, 0, 500);
+                    } else {
+                        pointDmg = defaultDmg;
+                    }
+
+                    if (pointDmg < minD) minD = pointDmg;
+                    if (pointDmg > maxD) maxD = pointDmg;
+                    parsedPoints.push({ x: px, y: py, dano: pointDmg, t });
+                }
+
+                if (parsedPoints.length < 2) {
+                    throw new Error('arena.criarCurva precisa de pelo menos 2 pontos numéricos válidos.');
+                }
+
+                const dur = clamp(Number(opts.duracao) || 4, 0.2, 30);
+                const curveObj = {
+                    owner: self,
+                    target: enemy,
+                    apiEu,
+                    apiInimigo,
+                    apiArena,
+                    points: parsedPoints,
+                    minDamage: minD,
+                    maxDamage: maxD,
+                    thickness: clamp(Number(opts.espessura) || 8, 2, 40),
+                    duration: dur,
+                    maxDuration: dur,
+                    color: typeof opts.cor === 'string' && opts.cor.trim() ? opts.cor : self.cor,
+                    tipColor: typeof opts.corPonta === 'string' && opts.corPonta.trim() ? opts.corPonta : null,
+                    hitInterval: clamp(Number(opts.intervaloDano) || 0.45, 0.05, 10),
+                    hitCooldown: 0,
+                    destroyOnHit: Boolean(opts.destruirAoTocar),
+                    knockback: clamp(Number(opts.empurrao) || 0, 0, 1400),
+                    onTouch: typeof opts.aoTocar === 'function' ? opts.aoTocar : null,
+                    alive: true
+                };
+                curves.push(curveObj);
+                return curveObj;
+            }
+
+            function createObjectInternal(opts = {}) {
+                if (customObjects.length >= 40) return null;
+                const dur = clamp(Number(opts.duracao) || 5, 0.1, 40);
+                const obj = {
+                    owner: self,
+                    target: enemy,
+                    apiEu,
+                    apiInimigo,
+                    apiArena,
+                    x: Number.isFinite(Number(opts.x)) ? Number(opts.x) : self.x,
+                    y: Number.isFinite(Number(opts.y)) ? Number(opts.y) : self.y,
+                    raio: clamp(Number(opts.raio ?? 24), 0, 300),
+                    cor: typeof opts.cor === 'string' && opts.cor.trim() ? opts.cor : self.cor,
+                    dados: (opts.dados && typeof opts.dados === 'object') ? opts.dados : {},
+                    duration: dur,
+                    maxDuration: dur,
+                    elapsed: 0,
+                    touchInterval: clamp(Number(opts.intervaloToque) || 0.4, 0.05, 10),
+                    touchCooldown: 0,
+                    destroyOnHit: Boolean(opts.destruirAoTocar),
+                    drawFn: typeof opts.desenhar === 'function' ? opts.desenhar : null,
+                    updateFn: typeof opts.atualizar === 'function' ? opts.atualizar : null,
+                    touchFn: typeof opts.aoTocar === 'function' ? opts.aoTocar : null,
+                    alive: true,
+                    destruir() {
+                        this.alive = false;
+                    }
+                };
+                Object.defineProperties(obj, {
+                    tempoRestante: { get: () => obj.duration },
+                    tempoVida: { get: () => obj.elapsed }
+                });
+                customObjects.push(obj);
+                return obj;
+            }
+
             const apiArena = {
                 largura: ARENA_W,
                 altura: ARENA_H,
+                centroX: ARENA_W / 2,
+                centroY: ARENA_H / 2,
+                escala: GRID_STEP,
                 distancia: () => Math.hypot(enemy.x - self.x, enemy.y - self.y),
+                anguloParaInimigo: () => Math.atan2(enemy.y - self.y, enemy.x - self.x),
+                paraCanvas: (cx = 0, cy = 0) => ({
+                    x: ARENA_W / 2 + (Number(cx) || 0) * GRID_STEP,
+                    y: ARENA_H / 2 - (Number(cy) || 0) * GRID_STEP
+                }),
+                paraCartesiano: (x = 0, y = 0) => ({
+                    x: ((Number(x) || 0) - ARENA_W / 2) / GRID_STEP,
+                    y: (ARENA_H / 2 - (Number(y) || 0)) / GRID_STEP
+                }),
                 atirarProjetil: (opts = {}) => {
                     const ang = Number.isFinite(Number(opts.angulo))
                         ? Number(opts.angulo)
@@ -2459,23 +2678,12 @@
                         hitApplied: false
                     });
                 },
-                criarZona: (opts = {}) => {
-                    if (zones.length >= 25) return;
-                    const zx = Number.isFinite(Number(opts.x)) ? clamp(Number(opts.x), 0, ARENA_W) : enemy.x;
-                    const zy = Number.isFinite(Number(opts.y)) ? clamp(Number(opts.y), 0, ARENA_H) : enemy.y;
-                    zones.push({
-                        owner: self,
-                        target: enemy,
-                        x: zx,
-                        y: zy,
-                        radius: clamp(Number(opts.raio) || 70, 18, 280),
-                        duration: clamp(Number(opts.duracao) || 4, 0.3, 25),
-                        maxDuration: clamp(Number(opts.duracao) || 4, 0.3, 25),
-                        dps: clamp(Number(opts.danoPorSegundo ?? 10), 0, 300),
-                        color: typeof opts.cor === 'string' && opts.cor.trim() ? opts.cor : self.cor,
-                        tickAcc: 0
-                    });
-                },
+                criarZona: (opts = {}) => createZoneInternal(opts),
+                zona: (opts = {}) => createZoneInternal(opts),
+                criarCurva: (opts = {}) => createCurveInternal(opts),
+                curva: (opts = {}) => createCurveInternal(opts),
+                criarObjeto: (opts = {}) => createObjectInternal(opts),
+                objeto: (opts = {}) => createObjectInternal(opts),
                 criarOrbita: (opts = {}) => {
                     const count = clamp(Math.round(Number(opts.quantidade) || 3), 1, 12);
                     const orbitR = clamp(Number(opts.raioOrbita) || 65, 24, 220);
@@ -2559,7 +2767,7 @@
         }
 
         function updateArenaEffects(dt) {
-            // Projéteis
+            // 1. Projéteis
             for (let i = projectiles.length - 1; i >= 0; i--) {
                 const p = projectiles[i];
                 p.life -= dt;
@@ -2582,7 +2790,6 @@
                 p.trail.push({ x: p.x, y: p.y });
                 if (p.trail.length > 8) p.trail.shift();
 
-                // Colisão com alvo
                 if (p.target) {
                     const d = Math.hypot(p.target.x - p.x, p.target.y - p.y);
                     if (d < p.target.radius + p.radius) {
@@ -2599,7 +2806,7 @@
                 }
             }
 
-            // Ondas de choque expansivas
+            // 2. Ondas de choque expansivas
             for (let i = shockwaves.length - 1; i >= 0; i--) {
                 const s = shockwaves[i];
                 const expandSpeed = Math.max(240, s.maxRadius * 2.4);
@@ -2625,26 +2832,157 @@
                 }
             }
 
-            // Zonas persistentes
+            // 3. Zonas persistentes (armadilhas / campos)
             for (let i = zones.length - 1; i >= 0; i--) {
                 const z = zones[i];
                 z.duration -= dt;
-                if (z.target) {
+                if (z.hitCooldown > 0) z.hitCooldown -= dt;
+
+                if (z.alive && z.target) {
                     const d = Math.hypot(z.target.x - z.x, z.target.y - z.y);
-                    if (d <= z.radius + z.target.radius * 0.5) {
-                        z.tickAcc += dt;
-                        const interval = 0.4;
-                        if (z.tickAcc >= interval) {
-                            z.tickAcc -= interval;
-                            z.target.receiveDamage(z.dps * interval, true);
-                            spawnParticles(z.target.x, z.target.y, z.color, 4);
+                    const touchRadius = z.destroyOnHit ? (z.radius + z.target.radius) : (z.radius + z.target.radius * 0.5);
+                    if (d <= touchRadius) {
+                        // Força contínua opcional (empurrão ou puxão gravitacional)
+                        if (z.pull > 0 && d > 2) {
+                            const ang = Math.atan2(z.y - z.target.y, z.x - z.target.x);
+                            z.target.vx += Math.cos(ang) * z.pull * dt;
+                            z.target.vy += Math.sin(ang) * z.pull * dt;
+                        }
+                        if (z.knockback > 0 && z.hitCooldown <= 0) {
+                            const ang = Math.atan2(z.target.y - z.y, z.target.x - z.x);
+                            z.target.vx = Math.cos(ang) * z.knockback;
+                            z.target.vy = Math.sin(ang) * z.knockback;
+                        }
+
+                        if (z.directDamage !== null || z.onTouch) {
+                            if (z.hitCooldown <= 0) {
+                                z.hitCooldown = z.hitInterval;
+                                if (z.directDamage > 0) {
+                                    z.target.receiveDamage(z.directDamage);
+                                    spawnParticles(z.target.x, z.target.y, z.color, 10);
+                                }
+                                if (z.onTouch) {
+                                    runSafeHook(z, 'aoTocar', z.onTouch, [z.apiInimigo, z.apiEu, z], z.owner);
+                                }
+                                if (z.destroyOnHit) {
+                                    z.alive = false;
+                                }
+                            }
+                        } else if (z.dps > 0) {
+                            z.tickAcc += dt;
+                            if (z.tickAcc >= z.hitInterval) {
+                                z.tickAcc -= z.hitInterval;
+                                z.target.receiveDamage(z.dps * z.hitInterval, true);
+                                spawnParticles(z.target.x, z.target.y, z.color, 4);
+                                if (z.destroyOnHit) z.alive = false;
+                            }
                         }
                     }
                 }
-                if (z.duration <= 0) zones.splice(i, 1);
+                if (!z.alive || z.duration <= 0) zones.splice(i, 1);
             }
 
-            // Órbitas
+            // 4. Curvas matemáticas paradas (parábolas, senoides, retas, barreiras)
+            for (let i = curves.length - 1; i >= 0; i--) {
+                const c = curves[i];
+                c.duration -= dt;
+                if (c.hitCooldown > 0) c.hitCooldown -= dt;
+
+                if (c.alive && c.target && c.hitCooldown <= 0) {
+                    const hitDist = c.target.radius + c.thickness * 0.5;
+                    let best = null;
+
+                    for (let k = 0; k < c.points.length - 1; k++) {
+                        const a = c.points[k];
+                        const b = c.points[k + 1];
+                        const res = closestPointOnSegment(c.target.x, c.target.y, a.x, a.y, b.x, b.y);
+                        if (!best || res.dist < best.dist) {
+                            best = {
+                                x: res.x,
+                                y: res.y,
+                                dist: res.dist,
+                                u: res.u,
+                                idx: k,
+                                dano: a.dano + (b.dano - a.dano) * res.u,
+                                t: a.t + (b.t - a.t) * res.u
+                            };
+                        }
+                    }
+
+                    if (best && best.dist <= hitDist) {
+                        c.hitCooldown = c.hitInterval;
+                        const finalDmg = Math.round(best.dano);
+                        if (finalDmg > 0) {
+                            c.target.receiveDamage(finalDmg);
+                        }
+                        if (c.knockback > 0) {
+                            const ang = Math.atan2(c.target.y - best.y, c.target.x - best.x);
+                            c.target.vx = Math.cos(ang) * c.knockback;
+                            c.target.vy = Math.sin(ang) * c.knockback;
+                        }
+                        spawnParticles(best.x, best.y, c.color, 12);
+                        screenShake = Math.max(screenShake, finalDmg >= 20 ? 0.18 : 0.08);
+
+                        if (c.onTouch) {
+                            runSafeHook(
+                                c,
+                                'aoTocar',
+                                c.onTouch,
+                                [c.apiInimigo, c.apiEu, { x: best.x, y: best.y, t: best.t, dano: finalDmg, indice: best.idx, curva: c }],
+                                c.owner
+                            );
+                        }
+                        if (c.destroyOnHit) {
+                            c.alive = false;
+                        }
+                    }
+                }
+
+                if (!c.alive || c.duration <= 0) {
+                    curves.splice(i, 1);
+                }
+            }
+
+            // 5. Objetos customizados (coringa)
+            for (let i = customObjects.length - 1; i >= 0; i--) {
+                const obj = customObjects[i];
+                obj.duration -= dt;
+                obj.elapsed += dt;
+                if (obj.touchCooldown > 0) obj.touchCooldown -= dt;
+
+                if (obj.alive && obj.updateFn) {
+                    runSafeHook(
+                        obj,
+                        'atualizar',
+                        obj.updateFn,
+                        [dt, obj, obj.apiEu, obj.apiInimigo, obj.apiArena],
+                        obj.owner
+                    );
+                }
+
+                if (obj.alive && obj.target && obj.touchFn && obj.raio > 0 && obj.touchCooldown <= 0) {
+                    const d = Math.hypot(obj.target.x - obj.x, obj.target.y - obj.y);
+                    if (d <= obj.raio + obj.target.radius) {
+                        obj.touchCooldown = obj.touchInterval;
+                        runSafeHook(
+                            obj,
+                            'aoTocar',
+                            obj.touchFn,
+                            [obj.apiInimigo, obj.apiEu, obj, obj.apiArena],
+                            obj.owner
+                        );
+                        if (obj.destroyOnHit) {
+                            obj.alive = false;
+                        }
+                    }
+                }
+
+                if (!obj.alive || obj.duration <= 0) {
+                    customObjects.splice(i, 1);
+                }
+            }
+
+            // 6. Órbitas
             for (let i = orbits.length - 1; i >= 0; i--) {
                 const o = orbits[i];
                 o.duration -= dt;
@@ -2666,7 +3004,7 @@
                 if (o.duration <= 0) orbits.splice(i, 1);
             }
 
-            // Partículas
+            // 7. Partículas
             for (let i = particles.length - 1; i >= 0; i--) {
                 const pt = particles[i];
                 pt.x += pt.vx * dt;
@@ -2677,7 +3015,7 @@
                 if (pt.life <= 0) particles.splice(i, 1);
             }
 
-            // Textos flutuantes
+            // 8. Textos flutuantes
             for (let i = floatingTexts.length - 1; i >= 0; i--) {
                 const ft = floatingTexts[i];
                 ft.y -= 42 * dt;
@@ -2740,7 +3078,7 @@
 
             const cx = ARENA_W / 2;
             const cy = ARENA_H / 2;
-            const step = 40; // 1 unidade cartesiana = 40 px
+            const step = GRID_STEP;
 
             // Grade secundária fina
             ctx.lineWidth = 1;
@@ -2832,13 +3170,97 @@
             ctx.fillText('Y', cx + 8, 8);
         }
 
+        function drawCurves() {
+            curves.forEach(c => {
+                const alpha = Math.min(1, c.duration / 0.5);
+                const hasVariableDmg = (c.maxDamage - c.minDamage) > 0.5;
+
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+
+                if (!hasVariableDmg) {
+                    // Curva uniforme com brilho neon + núcleo branco
+                    ctx.shadowColor = c.color;
+                    ctx.shadowBlur = 14;
+                    ctx.strokeStyle = c.color;
+                    ctx.lineWidth = c.thickness;
+                    ctx.beginPath();
+                    ctx.moveTo(c.points[0].x, c.points[0].y);
+                    for (let i = 1; i < c.points.length; i++) {
+                        ctx.lineTo(c.points[i].x, c.points[i].y);
+                    }
+                    ctx.stroke();
+
+                    ctx.shadowBlur = 0;
+                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+                    ctx.lineWidth = Math.max(1.5, c.thickness * 0.32);
+                    ctx.stroke();
+                } else {
+                    // Curva com dano variável: segmentos mais fortes brilham e engrossam mais
+                    const span = c.maxDamage - c.minDamage;
+                    for (let i = 0; i < c.points.length - 1; i++) {
+                        const a = c.points[i];
+                        const b = c.points[i + 1];
+                        const avgDmg = (a.dano + b.dano) * 0.5;
+                        const heat = clamp((avgDmg - c.minDamage) / span, 0, 1);
+
+                        const segColor = c.tipColor && heat > 0.5 ? c.tipColor : c.color;
+                        const segWidth = c.thickness * (0.65 + 0.65 * heat);
+
+                        ctx.shadowColor = segColor;
+                        ctx.shadowBlur = 6 + heat * 16;
+                        ctx.strokeStyle = hexToRgba(segColor, 0.45 + 0.55 * heat);
+                        ctx.lineWidth = segWidth;
+                        ctx.beginPath();
+                        ctx.moveTo(a.x, a.y);
+                        ctx.lineTo(b.x, b.y);
+                        ctx.stroke();
+
+                        ctx.shadowBlur = 0;
+                        ctx.strokeStyle = `rgba(255, 255, 255, ${0.25 + 0.7 * heat})`;
+                        ctx.lineWidth = Math.max(1.2, segWidth * 0.3);
+                        ctx.beginPath();
+                        ctx.moveTo(a.x, a.y);
+                        ctx.lineTo(b.x, b.y);
+                        ctx.stroke();
+                    }
+                }
+
+                ctx.restore();
+            });
+        }
+
+        function drawCustomObjects() {
+            customObjects.forEach(obj => {
+                const alpha = Math.min(1, obj.duration / 0.35);
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                if (obj.drawFn) {
+                    runSafeHook(obj, 'desenhar', obj.drawFn, [ctx, obj], obj.owner);
+                } else {
+                    // Visual padrão neon caso o usuário não forneça desenhar()
+                    ctx.shadowColor = obj.cor;
+                    ctx.shadowBlur = 14;
+                    ctx.beginPath();
+                    ctx.arc(obj.x, obj.y, Math.max(6, obj.raio), 0, Math.PI * 2);
+                    ctx.fillStyle = hexToRgba(obj.cor, 0.18);
+                    ctx.fill();
+                    ctx.lineWidth = 2.4;
+                    ctx.strokeStyle = obj.cor;
+                    ctx.stroke();
+                }
+                ctx.restore();
+            });
+        }
+
         function renderArena() {
             const w = canvas.width;
             const h = canvas.height;
             ctx.setTransform(1, 0, 0, 1, 0, 0);
             ctx.clearRect(0, 0, w, h);
 
-            // Escala uniforme mantendo a arena lógica 800x525 perfeitamente mapeada
             const scaleX = w / ARENA_W;
             const scaleY = h / ARENA_H;
             ctx.save();
@@ -2867,7 +3289,13 @@
                 ctx.restore();
             });
 
-            // 2. Ondas de choque
+            // 2. Curvas matemáticas paradas
+            drawCurves();
+
+            // 3. Objetos customizados
+            drawCustomObjects();
+
+            // 4. Ondas de choque
             shockwaves.forEach(s => {
                 const progress = s.radius / s.maxRadius;
                 ctx.save();
@@ -2882,10 +3310,9 @@
                 ctx.restore();
             });
 
-            // 3. Projéteis
+            // 5. Projéteis
             projectiles.forEach(p => {
                 ctx.save();
-                // Rastro do projétil
                 for (let i = 0; i < p.trail.length; i++) {
                     const tp = p.trail[i];
                     const a = ((i + 1) / p.trail.length) * 0.45;
@@ -2907,11 +3334,10 @@
                 ctx.restore();
             });
 
-            // 4. Lutadores
+            // 6. Lutadores
             fighters.forEach(f => {
                 if (!f) return;
 
-                // Rastro suave
                 f.trail.forEach(tr => {
                     ctx.beginPath();
                     ctx.arc(tr.x, tr.y, tr.r * 0.78, 0, Math.PI * 2);
@@ -2921,7 +3347,6 @@
 
                 ctx.save();
 
-                // Efeito de invencibilidade (aura dourada pulsante)
                 if (f.invincibleTimer > 0) {
                     ctx.beginPath();
                     ctx.arc(f.x, f.y, f.radius + 11, 0, Math.PI * 2);
@@ -2932,7 +3357,6 @@
                     ctx.setLineDash([]);
                 }
 
-                // Escudo absorvedor
                 if (f.shield > 0) {
                     ctx.beginPath();
                     ctx.arc(f.x, f.y, f.radius + 8, 0, Math.PI * 2);
@@ -2941,7 +3365,6 @@
                     ctx.stroke();
                 }
 
-                // Halo de cooldown ao redor do círculo
                 const cdProg = f.cooldownMax > 0 ? clamp(1 - f.cooldownTimer / f.cooldownMax, 0, 1) : 1;
                 ctx.beginPath();
                 ctx.arc(f.x, f.y, f.radius + 4.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cdProg);
@@ -2949,7 +3372,6 @@
                 ctx.lineWidth = 2.6;
                 ctx.stroke();
 
-                // Corpo do círculo com borda neon brilhante
                 ctx.shadowColor = f.freezeTimer > 0 ? '#7dd3fc' : f.cor;
                 ctx.shadowBlur = f.hitFlash > 0 ? 28 : 18;
                 ctx.beginPath();
@@ -2962,7 +3384,6 @@
                 ctx.strokeStyle = f.freezeTimer > 0 ? '#7dd3fc' : f.cor;
                 ctx.stroke();
 
-                // Expressão matemática legível dentro do círculo (auto-ajuste de fonte)
                 ctx.shadowBlur = 0;
                 ctx.fillStyle = f.hitFlash > 0 ? '#070b14' : '#ffffff';
                 ctx.textAlign = 'center';
@@ -2977,7 +3398,6 @@
                 }
                 ctx.fillText(f.expressao, f.x, f.y + 1);
 
-                // Pequena etiqueta P1 / P2 abaixo do círculo
                 ctx.font = '700 10px "JetBrains Mono", Consolas, monospace';
                 ctx.fillStyle = f.slot === 0 ? '#00f0ff' : '#ff6ba9';
                 ctx.fillText(f.slot === 0 ? 'P1' : 'P2', f.x, f.y + f.radius + 14);
@@ -2985,7 +3405,7 @@
                 ctx.restore();
             });
 
-            // 5. Órbitas
+            // 7. Órbitas
             orbits.forEach(o => {
                 const ox = o.owner.x + Math.cos(o.angle) * o.orbitRadius;
                 const oy = o.owner.y + Math.sin(o.angle) * o.orbitRadius;
@@ -3003,7 +3423,7 @@
                 ctx.restore();
             });
 
-            // 6. Partículas
+            // 8. Partículas
             particles.forEach(pt => {
                 ctx.save();
                 ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
@@ -3014,7 +3434,7 @@
                 ctx.restore();
             });
 
-            // 7. Números flutuantes de dano / cura
+            // 9. Números flutuantes de dano / cura
             floatingTexts.forEach(ft => {
                 ctx.save();
                 ctx.globalAlpha = Math.min(1, (ft.life / ft.maxLife) * 1.4);
@@ -3068,6 +3488,8 @@
             shockwaves = [];
             zones = [];
             orbits = [];
+            curves = [];
+            customObjects = [];
             particles = [];
             floatingTexts = [];
             screenShake = 0;
@@ -3454,7 +3876,6 @@
                 showToast(`"${blueprint.nome}" atualizada!`);
             } else {
                 roster.push(blueprint);
-                // Auto-atribui P1 ou P2 se ainda estiverem vazios para agilizar o teste
                 if (!selection.p1Id) {
                     selection.p1Id = blueprint.id;
                 } else if (!selection.p2Id) {
@@ -3481,7 +3902,6 @@
             inputCode.selectionStart = inputCode.selectionEnd = nextPos;
             inputCode.focus();
 
-            // Em telas pequenas, volta para a aba do editor após inserir
             switchModalTab('config');
             showToast('Comando inserido no editor!');
         }
@@ -3574,7 +3994,6 @@
                 renderArena();
             });
 
-            // Botões de abrir criador
             document.getElementById('btnOpenCreator').addEventListener('click', () => openEditor(null));
             document.getElementById('btnOverlayCreate').addEventListener('click', () => openEditor(null));
             document.getElementById('btnCloseEditor').addEventListener('click', closeEditor);
@@ -3582,22 +4001,17 @@
             document.getElementById('btnSaveFunction').addEventListener('click', saveFromEditor);
             document.getElementById('btnValidateSyntax').addEventListener('click', () => validateCodeSyntax(true));
 
-            // Dialog auxiliar
             document.getElementById('btnCloseDialog').addEventListener('click', closeDialog);
 
-            // Fechar modais clicando fora
             editorModal.addEventListener('click', e => { if (e.target === editorModal) closeEditor(); });
             dialogModal.addEventListener('click', e => { if (e.target === dialogModal) closeDialog(); });
 
-            // Abas do modal (mobile)
             document.querySelectorAll('.modal-tab-btn').forEach(btn => {
                 btn.addEventListener('click', () => switchModalTab(btn.dataset.tab));
             });
 
-            // Prévia ao vivo
             [inputExpr, inputColor, inputRadius].forEach(el => el.addEventListener('input', updateLivePreview));
 
-            // Botões rápidos de cores neon
             document.querySelectorAll('.swatch-btn').forEach(btn => {
                 btn.addEventListener('click', () => {
                     inputColor.value = btn.dataset.color;
@@ -3605,7 +4019,6 @@
                 });
             });
 
-            // Suporte à tecla Tab no editor de código
             inputCode.addEventListener('keydown', e => {
                 if (e.key === 'Tab') {
                     e.preventDefault();
@@ -3616,7 +4029,6 @@
                 }
             });
 
-            // Exportar / Importar JSON
             document.getElementById('btnExportJson').addEventListener('click', exportRosterJSON);
             const importInput = document.getElementById('inputImportFile');
             document.getElementById('btnImportJson').addEventListener('click', () => {
@@ -3625,7 +4037,6 @@
             });
             importInput.addEventListener('change', e => handleImportFile(e.target.files[0]));
 
-            // Controles da simulação
             document.getElementById('btnPlayPause').addEventListener('click', () => {
                 sound.ensure();
                 if (!fighters[0] || !fighters[1]) return;
@@ -3647,7 +4058,6 @@
                 resetBattle(true);
             });
 
-            // Velocidade
             document.querySelectorAll('.speed-btn').forEach(btn => {
                 btn.addEventListener('click', () => {
                     simSpeed = parseFloat(btn.dataset.speed) || 1;
@@ -3656,7 +4066,6 @@
                 });
             });
 
-            // Modo Automático / Manual (Teclas Q e P)
             const btnPowerMode = document.getElementById('btnPowerMode');
             const manualTriggers = document.getElementById('manualTriggers');
             btnPowerMode.addEventListener('click', () => {
@@ -3674,7 +4083,6 @@
                 if (isRunning && fighters[0] && fighters[1]) fighters[1].castPower(fighters[0]);
             });
 
-            // Atalhos de teclado Q e P (apenas quando não estiver digitando em input/textarea)
             window.addEventListener('keydown', e => {
                 if (editorModal.classList.contains('open') || dialogModal.classList.contains('open')) {
                     if (e.key === 'Escape') {
@@ -3693,14 +4101,12 @@
                 }
             });
 
-            // Som
             const btnSound = document.getElementById('btnSound');
             btnSound.addEventListener('click', () => {
                 sound.enabled = !sound.enabled;
                 btnSound.textContent = sound.enabled ? '🔊 Som' : '🔇 Mudo';
             });
 
-            // Console colapsável
             const consolePanel = document.getElementById('consolePanel');
             const btnToggleConsole = document.getElementById('btnToggleConsole');
             const toggleConsole = () => {
