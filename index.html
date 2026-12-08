@@ -1832,7 +1832,8 @@
                     { code: 'eu.ativarAnulacao({ duracaoRecarga: 5, fatorVelocidade: 0.5 });', desc: 'Passiva de anulação: o próximo poder, estrutura ou dano tocado some sem causar dano; depois fica N segundos lento e sem anular.' },
                     { code: 'eu.ativarAdaptacao({ chanceDano: 0.10, chanceBarreira: 0.10, chanceEvento: 0.25, chanceImposicao: 0.10, chanceVelocidade: 0.25 });', desc: 'Passiva de adaptação (Δ): adapta-se a danos (redução cumulativa), barreiras (ignora para sempre), eventos inimigos (sela o evento) e copia velocidade ao apanhar.' },
                     { code: 'eu.ativarLimite({ raioExtra: 24, duracaoSolta: 2, duracaoRecarga: 5, velocidadeFuga: 520, salvarMorte: true });', desc: 'Passiva do Limite (lim): barreira 360° que para tudo que encostar, solta e lança na direção oposta (±45°) por 2s (5s recarga). Com salvarMorte: true, evita 1 golpe fatal por batalha teleportando aleatoriamente com o escudo 360° ativo.' },
-                    { code: 'eu.ativarFeixeLuz(true);', desc: 'Ativa feixe de luz contínuo refletindo nas paredes atrás do círculo (intensifica conforme a velocidade aumenta).' }
+                    { code: 'eu.ativarFeixeLuz(true);', desc: 'Ativa feixe de luz contínuo refletindo nas paredes atrás do círculo (intensifica conforme a velocidade aumenta).' },
+                    { code: 'eu.receberDano(20);', desc: 'Aplica dano no próprio lutador (útil para ataques refletidos contra quem lançou).' }
                 ]
             },
             {
@@ -1863,6 +1864,10 @@
                     {
                         code: "arena.criarBarreira({ eixo: 'x', duracao: 4.5, refletirProjeteis: true, refletirCurvas: true, paredeCorporal: true, chanceEspelharCorporal: 0.25 });",
                         desc: "Cria uma linha espelho (eixo: 'x', 'y' ou 'aleatorio', ou x1,y1,x2,y2). Reflete projéteis/curvas, vira parede para dano corporal (mesmo lado bloqueia; lados opostos reflete) e dá chance (0 a 1) de espelhar você para o outro lado da linha evitando dano corporal (alias: arena.barreira)."
+                    },
+                    {
+                        code: 'arena.barreirasInimigas();',
+                        desc: 'Retorna as barreiras espelho ativas do inimigo ({ x1, y1, x2, y2, eixo, cor, flash() }) para reflexão customizada.'
                     },
                     {
                         code: 'arena.paraCanvas(0, 0);',
@@ -3125,6 +3130,7 @@
         function buildPowerAPI(self, enemy) {
             const apiEu = {
                 curar: (valor) => self.heal(valor),
+                receberDano: (valor, meta = {}) => self.receiveDamage(valor, false, { refletido: true, atacante: enemy, ...(meta || {}) }),
                 ganharEscudo: (valor) => {
                     const v = clamp(Number(valor) || 0, 0, 2000);
                     if (v > 0) {
@@ -3622,6 +3628,19 @@
                 objeto: (opts = {}) => createObjectInternal(opts),
                 criarBarreira: (opts = {}) => createBarrierInternal(opts),
                 barreira: (opts = {}) => createBarrierInternal(opts),
+                barreirasInimigas: () => barriers
+                    .filter(b => b.alive && b.duration > 0 && b.target === self && b.reflectCurves !== false)
+                    .map(b => ({
+                        x1: b.x1,
+                        y1: b.y1,
+                        x2: b.x2,
+                        y2: b.y2,
+                        eixo: b.eixo,
+                        cor: b.color,
+                        espessura: b.thickness,
+                        ref: b,
+                        flash: (tempo = 0.32) => { b.flashTimer = Math.max(b.flashTimer, tempo); }
+                    })),
                 criarOrbita: (opts = {}) => {
                     const count = clamp(Math.round(Number(opts.quantidade) || 3), 1, 12);
                     const orbitR = clamp(Number(opts.raioOrbita) || 65, 24, 220);
