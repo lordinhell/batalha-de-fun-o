@@ -795,6 +795,29 @@
             background: rgba(255, 230, 0, 0.1);
         }
 
+        .btn-toggle.test-on {
+            border-color: var(--accent-green);
+            color: var(--accent-green);
+            background: rgba(0, 255, 136, 0.12);
+        }
+
+        .test-select {
+            display: none;
+            padding: 6px 9px;
+            border-radius: var(--radius-sm);
+            border: 1px solid rgba(0, 255, 136, 0.45);
+            background: var(--bg-input);
+            color: #ffffff;
+            font-family: var(--font-mono);
+            font-size: 11.5px;
+            max-width: 170px;
+            outline: none;
+        }
+
+        .test-select.visible {
+            display: inline-block;
+        }
+
         .manual-triggers {
             display: none;
             align-items: center;
@@ -1570,10 +1593,22 @@
                         <button class="speed-btn active" data-speed="1" type="button">1x</button>
                         <button class="speed-btn" data-speed="1.5" type="button">1.5x</button>
                         <button class="speed-btn" data-speed="2" type="button">2x</button>
+                        <button class="speed-btn" data-speed="3" type="button">3x</button>
+                        <button class="speed-btn" data-speed="4" type="button">4x</button>
+                        <button class="speed-btn" data-speed="5" type="button">5x</button>
                     </div>
+
+                    <button id="btnRandomMatchup" class="btn-secondary" type="button" title="Sortear aleatoriamente uma função para P1 e outra para P2">
+                        🎲 Sortear P1/P2
+                    </button>
                 </div>
 
                 <div class="controls-group">
+                    <button id="btnTestField" class="btn-toggle" type="button" title="Testar uma função contra uma esfera alvo de vida infinita que não causa dano">
+                        🎯 Campo de Teste
+                    </button>
+                    <select id="testFunctionSelect" class="test-select" aria-label="Função no Campo de Teste"></select>
+
                     <button id="btnPowerMode" class="btn-toggle" type="button" title="Alternar entre disparo automático e manual pelas teclas Q e P">
                         ⚡ Poder: Automático
                     </button>
@@ -1769,6 +1804,8 @@
         let isGameOver = false;
         let simSpeed = 1;
         let manualPowerMode = false;
+        let testFieldMode = false;
+        let testSelectedId = null;
         let lastFrameTime = 0;
         let screenShake = 0;
 
@@ -2282,6 +2319,7 @@
                 this.cooldownMax = bp.cooldown;
                 this.cooldownTimer = bp.cooldown * 0.55;
                 this.codigo = bp.codigo || '';
+                this.isDummy = Boolean(bp.isDummy);
 
                 // Posição e direção linear inicial
                 this.x = slot === 0 ? ARENA_W * 0.25 : ARENA_W * 0.75;
@@ -2390,12 +2428,14 @@
 
                 if (bounced) sound.bounce();
 
-                // Cooldown do Poder
-                if (this.cooldownTimer > 0) {
-                    this.cooldownTimer = Math.max(0, this.cooldownTimer - dt);
-                }
-                if (!manualPowerMode && this.cooldownTimer <= 0 && !isGameOver) {
-                    this.castPower(enemy);
+                // Cooldown do Poder (esfera de treino no Campo de Teste não usa poder)
+                if (!this.isDummy) {
+                    if (this.cooldownTimer > 0) {
+                        this.cooldownTimer = Math.max(0, this.cooldownTimer - dt);
+                    }
+                    if (!manualPowerMode && this.cooldownTimer <= 0 && !isGameOver) {
+                        this.castPower(enemy);
+                    }
                 }
             }
 
@@ -2403,6 +2443,12 @@
                 if (isGameOver) return 0;
                 const dmg = Math.max(0, Number(amount) || 0);
                 if (dmg <= 0) return 0;
+                if (this.isDummy) {
+                    this.hitFlash = 0.65;
+                    spawnFloatingText(this.x, this.y - this.radius - 4, `${Math.round(dmg)} (∞)`, '#a7f3d0');
+                    if (!silent) sound.hit();
+                    return dmg;
+                }
 
                 // Chance de espelhar para o outro lado da linha da barreira ao sofrer dano corporal
                 if (!meta.refletido) {
@@ -2507,6 +2553,7 @@
             }
 
             castPower(enemy) {
+                if (this.isDummy) return false;
                 if (isGameOver || !enemy || this.cooldownTimer > 0) return false;
                 this.cooldownTimer = this.cooldownMax;
 
@@ -4132,9 +4179,50 @@
             requestAnimationFrame(gameLoop);
         }
 
+        function getDummyBlueprint() {
+            return {
+                id: '__campo_teste_alvo__',
+                expressao: '∞',
+                nome: 'Alvo de Teste',
+                cor: '#00ff88',
+                hp: 999999,
+                velocidade: 190,
+                raio: 34,
+                danoColisao: 0,
+                cooldown: 99,
+                codigo: '',
+                isDummy: true
+            };
+        }
+
+        function syncTestSelect() {
+            const sel = document.getElementById('testFunctionSelect');
+            if (!sel) return;
+            const prevVal = testSelectedId || selection.p1Id || (roster[0] && roster[0].id) || '';
+            sel.innerHTML = '';
+
+            if (roster.length === 0) {
+                const opt = document.createElement('option');
+                opt.value = '';
+                opt.textContent = 'Sem funções';
+                sel.appendChild(opt);
+                testSelectedId = null;
+                return;
+            }
+
+            roster.forEach(fn => {
+                const opt = document.createElement('option');
+                opt.value = fn.id;
+                opt.textContent = `${fn.expressao} — ${fn.nome}`;
+                sel.appendChild(opt);
+            });
+
+            testSelectedId = roster.some(f => f.id === prevVal) ? prevVal : roster[0].id;
+            sel.value = testSelectedId;
+        }
+
         function resetBattle(autoStart = false) {
-            const bp1 = roster.find(f => f.id === selection.p1Id) || null;
-            const bp2 = roster.find(f => f.id === selection.p2Id) || null;
+            syncTestSelect();
 
             projectiles = [];
             shockwaves = [];
@@ -4151,6 +4239,32 @@
             const setupOverlay = document.getElementById('setupOverlay');
             const victoryOverlay = document.getElementById('victoryOverlay');
             victoryOverlay.classList.add('hidden');
+
+            if (testFieldMode) {
+                const bpTest = roster.find(f => f.id === testSelectedId) || roster.find(f => f.id === selection.p1Id) || roster[0] || null;
+                if (bpTest) {
+                    testSelectedId = bpTest.id;
+                    fighters = [new Fighter(0, bpTest), new Fighter(1, getDummyBlueprint())];
+                    setupOverlay.classList.add('hidden');
+                    isRunning = autoStart;
+                    document.getElementById('btnPlayPause').disabled = false;
+                    if (autoStart) {
+                        addLog(`🎯 Campo de Teste iniciado com ${bpTest.expressao} vs Alvo (∞, 0 dano)!`, 'power');
+                    }
+                } else {
+                    fighters = [null, null];
+                    setupOverlay.classList.remove('hidden');
+                    isRunning = false;
+                    document.getElementById('btnPlayPause').disabled = true;
+                }
+                updatePlayButton();
+                updateHUD();
+                renderArena();
+                return;
+            }
+
+            const bp1 = roster.find(f => f.id === selection.p1Id) || null;
+            const bp2 = roster.find(f => f.id === selection.p2Id) || null;
 
             if (bp1 && bp2) {
                 fighters = [new Fighter(0, bp1), new Fighter(1, bp2)];
@@ -4230,7 +4344,7 @@
                 exprEl.textContent = f.expressao;
                 exprEl.style.color = f.cor;
                 nameEl.textContent = f.nome;
-                hpEl.textContent = `${Math.ceil(f.hp)} / ${f.maxHp}`;
+                hpEl.textContent = f.isDummy ? '∞ / ∞' : `${Math.ceil(f.hp)} / ${f.maxHp}`;
 
                 if (f.shield > 0) {
                     shieldEl.textContent = `🛡 ${Math.ceil(f.shield)}`;
@@ -4239,17 +4353,22 @@
                     shieldEl.classList.remove('visible');
                 }
 
-                const hpPct = clamp((f.hp / f.maxHp) * 100, 0, 100);
+                const hpPct = f.isDummy ? 100 : clamp((f.hp / f.maxHp) * 100, 0, 100);
                 hpBar.style.width = `${hpPct}%`;
                 hpBar.style.background = f.cor;
                 hpDelay.style.width = `${hpPct}%`;
 
-                const cdPct = f.cooldownMax > 0 ? clamp((1 - f.cooldownTimer / f.cooldownMax) * 100, 0, 100) : 100;
-                cdBar.style.width = `${cdPct}%`;
-                cdBar.style.background = f.cor;
-                cdText.textContent = f.cooldownTimer <= 0.05
-                    ? (manualPowerMode ? (idx === 0 ? 'Pronto [Q]' : 'Pronto [P]') : 'Pronto!')
-                    : `${f.cooldownTimer.toFixed(1)}s`;
+                if (f.isDummy) {
+                    cdBar.style.width = '0%';
+                    cdText.textContent = 'Sem poder';
+                } else {
+                    const cdPct = f.cooldownMax > 0 ? clamp((1 - f.cooldownTimer / f.cooldownMax) * 100, 0, 100) : 100;
+                    cdBar.style.width = `${cdPct}%`;
+                    cdBar.style.background = f.cor;
+                    cdText.textContent = f.cooldownTimer <= 0.05
+                        ? (manualPowerMode ? (idx === 0 ? 'Pronto [Q]' : 'Pronto [P]') : 'Pronto!')
+                        : `${f.cooldownTimer.toFixed(1)}s`;
+                }
             });
         }
 
@@ -4773,6 +4892,49 @@
             document.getElementById('btnClearLog').addEventListener('click', e => {
                 e.stopPropagation();
                 document.getElementById('consoleBody').innerHTML = '';
+            });
+
+            document.getElementById('btnRandomMatchup').addEventListener('click', () => {
+                sound.ensure();
+                if (roster.length < 2) {
+                    showToast('Crie pelo menos 2 funções para sortear P1 e P2.');
+                    return;
+                }
+                const idx1 = Math.floor(Math.random() * roster.length);
+                let idx2 = Math.floor(Math.random() * (roster.length - 1));
+                if (idx2 >= idx1) idx2 += 1;
+
+                selection.p1Id = roster[idx1].id;
+                selection.p2Id = roster[idx2].id;
+                saveToStorage();
+                renderRoster();
+                resetBattle(true);
+                showToast(`Sorteado: ${roster[idx1].expressao} vs ${roster[idx2].expressao}!`);
+            });
+
+            const btnTestField = document.getElementById('btnTestField');
+            const testSelect = document.getElementById('testFunctionSelect');
+            btnTestField.addEventListener('click', () => {
+                sound.ensure();
+                if (roster.length === 0) {
+                    showToast('Crie ao menos 1 função para usar o Campo de Teste.');
+                    return;
+                }
+                testFieldMode = !testFieldMode;
+                btnTestField.classList.toggle('test-on', testFieldMode);
+                testSelect.classList.toggle('visible', testFieldMode);
+                if (testFieldMode && !testSelectedId) {
+                    testSelectedId = selection.p1Id || roster[0].id;
+                }
+                resetBattle(true);
+                showToast(testFieldMode ? 'Campo de Teste ativado!' : 'Voltou para Batalha normal.');
+            });
+
+            testSelect.addEventListener('change', () => {
+                testSelectedId = testSelect.value || null;
+                if (testFieldMode) {
+                    resetBattle(true);
+                }
             });
         }
 
