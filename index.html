@@ -1831,7 +1831,7 @@
                     { code: 'eu.invencivel(2);', desc: 'Imunidade temporária a todo dano por N segundos.' },
                     { code: 'eu.ativarAnulacao({ duracaoRecarga: 5, fatorVelocidade: 0.5 });', desc: 'Passiva de anulação: o próximo poder, estrutura ou dano tocado some sem causar dano; depois fica N segundos lento e sem anular.' },
                     { code: 'eu.ativarAdaptacao({ chanceDano: 0.10, chanceBarreira: 0.10, chanceEvento: 0.25, chanceImposicao: 0.10, chanceVelocidade: 0.25 });', desc: 'Passiva de adaptação (Δ): adapta-se a danos (redução cumulativa), barreiras (ignora para sempre), eventos inimigos (sela o evento) e copia velocidade ao apanhar.' },
-                    { code: 'eu.ativarLimite({ raioExtra: 24, duracaoSolta: 2, duracaoRecarga: 5, velocidadeFuga: 520 });', desc: 'Passiva do Limite (lim): barreira 360° que para tudo que encostar (projéteis, curvas em campo e inimigos), solta a barreira, lança eu na direção oposta (±45°), some após 2s e recarrega por 5s.' }
+                    { code: 'eu.ativarLimite({ raioExtra: 24, duracaoSolta: 2, duracaoRecarga: 5, velocidadeFuga: 520, salvarMorte: true });', desc: 'Passiva do Limite (lim): barreira 360° que para tudo que encostar, solta e lança na direção oposta (±45°) por 2s (5s recarga). Com salvarMorte: true, evita 1 golpe fatal por batalha teleportando aleatoriamente com o escudo 360° ativo.' }
                 ]
             },
             {
@@ -2376,6 +2376,8 @@
                 this.limitFlash = 0;
                 this.limitPinnedEnemy = null;
                 this.limitPinnedPoints = [];
+                this.limitSaveDeathEnabled = false;
+                this.limitSaveDeathAvailable = false;
                 this._pinnedByLimit = null;
                 this._pinnedX = 0;
                 this._pinnedY = 0;
@@ -2569,6 +2571,74 @@
                     sound.tone(240, 0.12, 'triangle', 0.05, 160);
                     addLog(`[${this.expressao}] ⏳ Barreira 360° sumiu! Sem barreira por ${this.limitCooldownDuration}s.`);
                 }
+            }
+
+            triggerLimitDeathSave(fatalDmg = 0) {
+                if (!this.limitEnabled || !this.limitSaveDeathEnabled || !this.limitSaveDeathAvailable) return false;
+
+                // Consome o uso único desta batalha
+                this.limitSaveDeathAvailable = false;
+
+                // Se a barreira 360° antiga estava solta prendendo algo, libera antes de reativar no novo local
+                if (this.limitState === 'solta') {
+                    this.releaseLimitBarrierEntities(false);
+                }
+
+                const oldX = this.x;
+                const oldY = this.y;
+                const pad = this.radius + this.limitExtraRadius + 10;
+                const minX = Math.min(pad, ARENA_W * 0.45);
+                const maxX = Math.max(ARENA_W - pad, ARENA_W * 0.55);
+                const minY = Math.min(pad, ARENA_H * 0.45);
+                const maxY = Math.max(ARENA_H - pad, ARENA_H * 0.55);
+
+                const enemy = fighters[1 - this.slot];
+                let nx = minX + Math.random() * (maxX - minX);
+                let ny = minY + Math.random() * (maxY - minY);
+
+                // Tenta até 8 vezes cair em um ponto aleatório que não esteja já colado em cima do inimigo
+                if (enemy) {
+                    const safeDist = this.radius + this.limitExtraRadius + enemy.radius + 36;
+                    for (let attempt = 0; attempt < 8; attempt++) {
+                        const cx = minX + Math.random() * (maxX - minX);
+                        const cy = minY + Math.random() * (maxY - minY);
+                        if (Math.hypot(cx - enemy.x, cy - enemy.y) >= safeDist) {
+                            nx = cx;
+                            ny = cy;
+                            break;
+                        }
+                    }
+                }
+
+                this.x = clamp(nx, this.radius, ARENA_W - this.radius);
+                this.y = clamp(ny, this.radius, ARENA_H - this.radius);
+                this.trail = [];
+                this.freezeTimer = 0;
+                this.collisionCooldown = Math.max(this.collisionCooldown, 0.25);
+                this.limitGraceTimer = 0.28;
+
+                // Reativa o escudo / barreira 360° imediatamente no novo ponto
+                this.limitState = 'pronta';
+                this.limitTimer = 0;
+                this.limitX = this.x;
+                this.limitY = this.y;
+                this.limitRadius = this.radius + this.limitExtraRadius;
+                this.limitFlash = 1.0;
+
+                // Garante movimento normal ao reaparecer
+                const spd = this.targetSpeed || this.baseSpeed || 220;
+                const ang = Math.random() * Math.PI * 2;
+                this.vx = Math.cos(ang) * spd;
+                this.vy = Math.sin(ang) * spd;
+
+                spawnParticles(oldX, oldY, this.cor, 20);
+                spawnParticles(this.x, this.y, '#ffffff', 22);
+                spawnParticles(this.x, this.y, this.cor, 18);
+                spawnFloatingText(oldX, oldY - this.radius - 10, '⚡ EVITOU MORTE!', '#ffe600');
+                spawnFloatingText(this.x, this.y - this.radius - 12, '🛡️ TELEPORTE 360°!', this.cor);
+                sound.tone(720, 0.18, 'sine', 0.09, 1220);
+                addLog(`[${this.expressao}] ⚡ Evitou golpe fatal (${Math.round(fatalDmg)} dano)! Teleportou aleatoriamente com o escudo 360° ativo (uso único 1/1 gasto).`, 'power');
+                return true;
             }
 
             canNullify() {
@@ -2847,6 +2917,15 @@
                     }
                     remaining = diffDmg;
                 }
+                // Salva de morte do Limite (1x por batalha): se o dano fosse matar, teleporta aleatoriamente com o escudo 360° ativo
+                if (this.limitEnabled && this.limitSaveDeathEnabled && this.limitSaveDeathAvailable) {
+                    const danoPosEscudo = Math.max(0, remaining - this.shield);
+                    if (danoPosEscudo >= this.hp) {
+                        this.triggerLimitDeathSave(remaining);
+                        return 0;
+                    }
+                }
+
                 if (this.shield > 0) {
                     const absorbed = Math.min(this.shield, remaining);
                     this.shield -= absorbed;
@@ -3005,6 +3084,11 @@
                     if (opts && opts.velocidadeFuga !== undefined) {
                         self.limitFleeSpeed = clamp(Number(opts.velocidadeFuga) || 520, 180, 1400);
                     }
+                    const enableSaveDeath = !(opts && opts.salvarMorte === false);
+                    if (!self.limitSaveDeathEnabled && enableSaveDeath) {
+                        self.limitSaveDeathAvailable = true;
+                    }
+                    self.limitSaveDeathEnabled = enableSaveDeath;
                     self.limitState = 'pronta';
                     self.limitTimer = 0;
                     self.limitX = self.x;
@@ -5452,20 +5536,21 @@
                     cdBar.style.width = '0%';
                     cdText.textContent = 'Sem poder';
                 } else if (f.limitEnabled) {
+                    const tpTag = (f.limitSaveDeathEnabled && f.limitSaveDeathAvailable) ? ' ✦' : '';
                     if (f.limitState === 'pronta') {
                         cdBar.style.width = '100%';
                         cdBar.style.background = f.cor;
-                        cdText.textContent = '🛡️ 360° Ativa';
+                        cdText.textContent = `🛡️ 360°${tpTag}`;
                     } else if (f.limitState === 'solta') {
                         const p = clamp((f.limitTimer / Math.max(0.1, f.limitHoldDuration)) * 100, 0, 100);
                         cdBar.style.width = `${p}%`;
                         cdBar.style.background = '#ffffff';
-                        cdText.textContent = `💨 ${f.limitTimer.toFixed(1)}s`;
+                        cdText.textContent = `💨 ${f.limitTimer.toFixed(1)}s${tpTag}`;
                     } else {
                         const p = clamp((1 - f.limitTimer / Math.max(0.1, f.limitCooldownDuration)) * 100, 0, 100);
                         cdBar.style.width = `${p}%`;
                         cdBar.style.background = '#64748b';
-                        cdText.textContent = `⏳ ${f.limitTimer.toFixed(1)}s`;
+                        cdText.textContent = `⏳ ${f.limitTimer.toFixed(1)}s${tpTag}`;
                     }
                 } else if (f.adaptEnabled) {
                     const adaptCount = f.getAdaptationCount();
