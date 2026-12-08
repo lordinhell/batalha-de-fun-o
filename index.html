@@ -1829,7 +1829,8 @@
                     { code: 'eu.multiplicarVelocidade(1.6, 3);', desc: 'Multiplica a velocidade por um fator durante N segundos.' },
                     { code: 'eu.alterarTamanho(1.4, 3);', desc: 'Altera temporariamente o raio do círculo.' },
                     { code: 'eu.invencivel(2);', desc: 'Imunidade temporária a todo dano por N segundos.' },
-                    { code: 'eu.ativarAnulacao({ duracaoRecarga: 5, fatorVelocidade: 0.5 });', desc: 'Passiva de anulação: o próximo poder, estrutura ou dano tocado some sem causar dano; depois fica N segundos lento e sem anular.' }
+                    { code: 'eu.ativarAnulacao({ duracaoRecarga: 5, fatorVelocidade: 0.5 });', desc: 'Passiva de anulação: o próximo poder, estrutura ou dano tocado some sem causar dano; depois fica N segundos lento e sem anular.' },
+                    { code: 'eu.ativarAdaptacao({ chanceDano: 0.10, chanceBarreira: 0.10, chanceEvento: 0.25, chanceImposicao: 0.10, chanceVelocidade: 0.25 });', desc: 'Passiva de adaptação (Δ): adapta-se a danos (redução cumulativa), barreiras (ignora para sempre), eventos inimigos (sela o evento) e copia velocidade ao apanhar.' }
                 ]
             },
             {
@@ -2345,6 +2346,20 @@
                 this.nullifyCooldownMax = 5;
                 this.nullifySlowFactor = 0.5;
                 this.nullifyGraceTimer = 0;
+                this.adaptEnabled = false;
+                this.adaptDamageChance = 0.10;
+                this.adaptBarrierChance = 0.10;
+                this.adaptEventChance = 0.25;
+                this.adaptImpositionChance = 0.10;
+                this.adaptSpeedChance = 0.25;
+                this.adaptedDamage = 0;
+                this.adaptedBarriers = false;
+                this.adaptedEvents = new Set();
+                this.copiedSpeed = null;
+                this.adaptBarrierRollCooldown = 0;
+                this.adaptEventRollCooldown = 0;
+                this.adaptWheelAngle = 0;
+                this.adaptWheelFlash = 0;
                 this.sizeMult = 1;
                 this.sizeMultTimer = 0;
                 this.invincibleTimer = 0;
@@ -2357,10 +2372,92 @@
             get targetSpeed() {
                 if (this.freezeTimer > 0) return 0;
                 const nullSlow = (this.nullifyEnabled && this.nullifyCooldown > 0) ? this.nullifySlowFactor : 1;
-                return this.baseSpeed * this.speedMult * nullSlow;
+                const base = this.copiedSpeed !== null ? this.copiedSpeed : this.baseSpeed;
+                return base * this.speedMult * nullSlow;
+            }
+
+            isEventSealedByOpponent(eventKey) {
+                const opp = fighters[1 - this.slot];
+                return Boolean(opp && opp.adaptEnabled && opp.adaptedEvents.has(eventKey));
+            }
+
+            tryAdaptBarrier(label = 'BARREIRA') {
+                if (!this.adaptEnabled || this.adaptedBarriers || this.adaptBarrierRollCooldown > 0) return false;
+                this.adaptBarrierRollCooldown = 0.35;
+                if (Math.random() < this.adaptBarrierChance) {
+                    this.adaptedBarriers = true;
+                    this.adaptWheelFlash = 1.0;
+                    spawnParticles(this.x, this.y, '#ffd000', 22);
+                    spawnFloatingText(this.x, this.y - this.radius - 18, `Δ IGNORA ${label}S!`, '#ffd000');
+                    sound.tone(520, 0.18, 'triangle', 0.09, 980);
+                    addLog(`[${this.expressao}] 🔄 Adaptou-se às barreiras! Vai ignorar barreiras para sempre.`, 'power');
+                    return true;
+                }
+                return false;
+            }
+
+            tryAdaptEvent(eventKey, label, enemyFighter, customChance = null) {
+                if (!this.adaptEnabled || this.adaptedEvents.has(eventKey)) return false;
+                const chance = customChance !== null ? customChance : this.adaptEventChance;
+                if (Math.random() < chance) {
+                    this.adaptedEvents.add(eventKey);
+                    this.adaptWheelFlash = 1.0;
+                    spawnParticles(this.x, this.y, '#ffd000', 24);
+                    spawnFloatingText(this.x, this.y - this.radius - 20, `Δ SELOU ${label}!`, '#ffd000');
+                    sound.tone(480, 0.2, 'triangle', 0.09, 1040);
+                    addLog(`[${this.expressao}] 🔄 Adaptou-se ao evento "${label}"! O inimigo não poderá mais usá-lo.`, 'power');
+
+                    if (eventKey === 'espelho_modular' && enemyFighter) {
+                        for (let i = barriers.length - 1; i >= 0; i--) {
+                            if (barriers[i].owner === enemyFighter) {
+                                barriers[i].alive = false;
+                                barriers.splice(i, 1);
+                            }
+                        }
+                    }
+                    if (eventKey === 'atravessar_luz' && enemyFighter) {
+                        enemyFighter.phaseDodgeChance = 0;
+                    }
+                    return true;
+                }
+                return false;
+            }
+
+            tryCopyEnemySpeed(enemy) {
+                if (!this.adaptEnabled || !enemy || enemy === this) return false;
+                if (Math.random() < this.adaptSpeedChance) {
+                    const curSpd = Math.hypot(enemy.vx, enemy.vy);
+                    const enemySpd = curSpd > 25 ? Math.max(curSpd, enemy.targetSpeed) : enemy.baseSpeed;
+                    const clampedSpd = clamp(enemySpd, 40, 2400);
+                    this.copiedSpeed = clampedSpd;
+                    this.adaptWheelFlash = 0.75;
+
+                    const desired = this.targetSpeed;
+                    const mag = Math.hypot(this.vx, this.vy);
+                    if (mag > 0.1) {
+                        this.vx = (this.vx / mag) * desired;
+                        this.vy = (this.vy / mag) * desired;
+                    }
+                    spawnParticles(this.x, this.y, '#38bdf8', 14);
+                    spawnFloatingText(this.x, this.y - this.radius - 16, `⚡ VEL COPIADA (${Math.round(clampedSpd)})`, '#38bdf8');
+                    sound.tone(660, 0.13, 'sine', 0.07, 940);
+                    addLog(`[${this.expressao}] ⚡ Copiou a velocidade de ${enemy.expressao} (${Math.round(clampedSpd)} px/s)!`, 'power');
+                    return true;
+                }
+                return false;
+            }
+
+            getAdaptationCount() {
+                if (!this.adaptEnabled) return 0;
+                let total = this.adaptedEvents.size;
+                if (this.adaptedDamage > 0) total += 1;
+                if (this.adaptedBarriers) total += 1;
+                if (this.copiedSpeed !== null) total += 1;
+                return total;
             }
 
             canNullify() {
+                if (this.isEventSealedByOpponent('anular_zero')) return false;
                 return this.nullifyEnabled && this.nullifyCooldown <= 0;
             }
 
@@ -2382,6 +2479,12 @@
                 spawnFloatingText(this.x, this.y - this.radius - 10, `∅ ${label}`, '#e2e8f0');
                 sound.tone(320, 0.15, 'sine', 0.08, 120);
                 addLog(`[${this.expressao}] ∅ Anulou ${label.toLowerCase()}! (${this.nullifyCooldownMax}s com velocidade pela metade e sem anular)`, 'power');
+
+                // Se o oponente for Delta, tem 25% de chance de se adaptar ao apagar do Zero
+                const opp = fighters[1 - this.slot];
+                if (opp && opp.adaptEnabled) {
+                    opp.tryAdaptEvent('anular_zero', 'APAGAR DO ZERO', this);
+                }
                 return true;
             }
 
@@ -2404,6 +2507,12 @@
                 if (this.freezeTimer > 0) this.freezeTimer = Math.max(0, this.freezeTimer - dt);
                 if (this.nullifyCooldown > 0) this.nullifyCooldown = Math.max(0, this.nullifyCooldown - dt);
                 if (this.nullifyGraceTimer > 0) this.nullifyGraceTimer = Math.max(0, this.nullifyGraceTimer - dt);
+                if (this.adaptBarrierRollCooldown > 0) this.adaptBarrierRollCooldown = Math.max(0, this.adaptBarrierRollCooldown - dt);
+                if (this.adaptEventRollCooldown > 0) this.adaptEventRollCooldown = Math.max(0, this.adaptEventRollCooldown - dt);
+                if (this.adaptWheelFlash > 0) this.adaptWheelFlash = Math.max(0, this.adaptWheelFlash - dt * 1.8);
+                if (this.adaptEnabled) {
+                    this.adaptWheelAngle += dt * (1.1 + this.adaptWheelFlash * 7.5);
+                }
                 if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt * 5);
                 if (this.collisionCooldown > 0) this.collisionCooldown = Math.max(0, this.collisionCooldown - dt);
 
@@ -2498,7 +2607,7 @@
                 }
 
                 // Chance de espelhar para o outro lado da linha da barreira ao sofrer dano corporal
-                if (!meta.refletido) {
+                if (!meta.refletido && !this.isEventSealedByOpponent('espelho_modular')) {
                     const mirrorBarrier = barriers.find(b => b.alive && b.owner === this && b.mirrorDodgeChance > 0);
                     if (mirrorBarrier) {
                         const enemy = meta.atacante || fighters[1 - this.slot];
@@ -2528,13 +2637,18 @@
                                 spawnFloatingText(this.x, this.y - this.radius - 8, '✨ 0 DANO', '#00ff88');
                                 sound.tone(620, 0.14, 'sine', 0.08, 1100);
                                 addLog(`[${this.expressao}] 🪞 Espelhou para o outro lado do eixo e evitou ${Math.round(dmg)} de dano!`, 'power');
+                                if (enemy.adaptEnabled) {
+                                    enemy.tryAdaptEvent('espelho_modular', 'ESPELHO DA MODULAR', this);
+                                }
                                 return 0;
                             }
                         }
                     }
                 }
 
-                if (this.phaseDodgeChance > 0 && Math.random() < this.phaseDodgeChance) {
+                const phaseSealed = this.isEventSealedByOpponent('atravessar_luz');
+                const didPhaseDodge = !phaseSealed && this.phaseDodgeChance > 0 && (meta.forcePhasePass || Math.random() < this.phaseDodgeChance);
+                if (didPhaseDodge) {
                     this.collisionCooldown = Math.max(this.collisionCooldown, 0.22);
                     const enemy = meta.atacante || fighters[1 - this.slot];
                     if (enemy && enemy !== this && meta.tipo === 'corporal') {
@@ -2555,6 +2669,9 @@
                     spawnFloatingText(this.x, this.y - this.radius - 8, '⚡ ATRAVESSOU', '#00f0ff');
                     spawnParticles(this.x, this.y, this.cor, 10);
                     sound.tone(880, 0.09, 'sine', 0.06, 1240);
+                    if (enemy && enemy.adaptEnabled) {
+                        enemy.tryAdaptEvent('atravessar_luz', 'ATRAVESSAR DA LUZ', this);
+                    }
                     return 0;
                 }
 
@@ -2564,6 +2681,29 @@
                 }
 
                 let remaining = dmg;
+
+                // Adaptação de dano do Delta (Δ): toma apenas (dano - danoAdaptado), e tem 10% de chance de adaptar ao dano novo
+                if (this.adaptEnabled) {
+                    const prevAdapted = this.adaptedDamage;
+                    const diffDmg = Math.max(0, dmg - prevAdapted);
+
+                    if (dmg > prevAdapted && Math.random() < this.adaptDamageChance) {
+                        this.adaptedDamage = Math.round(dmg);
+                        this.adaptWheelFlash = 1.0;
+                        spawnFloatingText(this.x, this.y - this.radius - 20, `Δ ADAPTADO (${this.adaptedDamage})`, '#ffd000');
+                        spawnParticles(this.x, this.y, '#ffd000', 18);
+                        sound.tone(540, 0.16, 'triangle', 0.08, 920);
+                        addLog(`[${this.expressao}] 🔄 Adaptou-se ao dano ${Math.round(dmg)}! Próximos danos terão -${this.adaptedDamage} de escudo adaptativo.`, 'power');
+                    }
+
+                    if (diffDmg <= 0) {
+                        spawnFloatingText(this.x, this.y - this.radius - 6, 'Δ BLOQUEADO (0)', '#ffd000');
+                        spawnParticles(this.x, this.y, '#ffd000', 6);
+                        sound.tone(740, 0.07, 'sine', 0.04, 900);
+                        return 0;
+                    }
+                    remaining = diffDmg;
+                }
                 if (this.shield > 0) {
                     const absorbed = Math.min(this.shield, remaining);
                     this.shield -= absorbed;
@@ -2689,6 +2829,24 @@
                     if (opts && opts.fatorVelocidade !== undefined) {
                         self.nullifySlowFactor = clamp(Number(opts.fatorVelocidade) || 0.5, 0.1, 1);
                     }
+                },
+                ativarAdaptacao: (opts = {}) => {
+                    self.adaptEnabled = true;
+                    if (opts && opts.chanceDano !== undefined) {
+                        self.adaptDamageChance = clamp(Number(opts.chanceDano) || 0.10, 0, 1);
+                    }
+                    if (opts && opts.chanceBarreira !== undefined) {
+                        self.adaptBarrierChance = clamp(Number(opts.chanceBarreira) || 0.10, 0, 1);
+                    }
+                    if (opts && opts.chanceEvento !== undefined) {
+                        self.adaptEventChance = clamp(Number(opts.chanceEvento) || 0.25, 0, 1);
+                    }
+                    if (opts && opts.chanceImposicao !== undefined) {
+                        self.adaptImpositionChance = clamp(Number(opts.chanceImposicao) || 0.10, 0, 1);
+                    }
+                    if (opts && opts.chanceVelocidade !== undefined) {
+                        self.adaptSpeedChance = clamp(Number(opts.chanceVelocidade) || 0.25, 0, 1);
+                    }
                 }
             };
 
@@ -2745,6 +2903,13 @@
                             enemy.triggerNullify('CONGELAMENTO');
                             return;
                         }
+                    }
+                    if (enemy.adaptEnabled) {
+                        if (enemy.adaptedEvents.has('congelamento')) {
+                            spawnFloatingText(enemy.x, enemy.y - enemy.radius - 8, '🔒 SEM CONGELAR', '#ffd000');
+                            return;
+                        }
+                        enemy.tryAdaptEvent('congelamento', 'CONGELAMENTO', self, enemy.adaptImpositionChance);
                     }
                     enemy.freezeTimer = Math.max(enemy.freezeTimer, clamp(Number(segundos) || 2, 0.1, 10));
                     spawnFloatingText(enemy.x, enemy.y - enemy.radius - 8, '❄ CONGELADO', '#7dd3fc');
@@ -2943,6 +3108,11 @@
 
             function createBarrierInternal(opts = {}) {
                 if (barriers.length >= 20) return null;
+                if (enemy && enemy.adaptEnabled && enemy.adaptedEvents.has('espelho_modular')) {
+                    spawnFloatingText(self.x, self.y - self.radius - 10, '🔒 ESPELHO SELADO', '#ffd000');
+                    addLog(`[${enemy.expressao}] 🔒 Barreira espelho de ${self.expressao} bloqueada (já adaptado)!`, 'power');
+                    return null;
+                }
                 let eixo = typeof opts.eixo === 'string' ? opts.eixo.toLowerCase() : null;
                 if (eixo === 'aleatorio' || eixo === 'random') {
                     eixo = Math.random() < 0.5 ? 'x' : 'y';
@@ -3131,8 +3301,8 @@
                 const rvy = f2.vy - f1.vy;
                 const relVel = rvx * nx + rvy * ny;
 
-                const f1PhasePass = f1.phaseDodgeChance > 0 && f1.collisionCooldown <= 0 && Math.random() < f1.phaseDodgeChance;
-                const f2PhasePass = f2.phaseDodgeChance > 0 && f2.collisionCooldown <= 0 && Math.random() < f2.phaseDodgeChance;
+                const f1PhasePass = f1.phaseDodgeChance > 0 && !f1.isEventSealedByOpponent('atravessar_luz') && f1.collisionCooldown <= 0 && Math.random() < f1.phaseDodgeChance;
+                const f2PhasePass = f2.phaseDodgeChance > 0 && !f2.isEventSealedByOpponent('atravessar_luz') && f2.collisionCooldown <= 0 && Math.random() < f2.phaseDodgeChance;
 
                 if (relVel < 0 && !f1PhasePass && !f2PhasePass) {
                     const impulse = -relVel;
@@ -3145,13 +3315,18 @@
                 if (f1.collisionCooldown <= 0 && f2.collisionCooldown <= 0) {
                     f1.collisionCooldown = 0.18;
                     f2.collisionCooldown = 0.18;
+
+                    // Delta (Δ): 25% de chance de copiar a velocidade do inimigo sempre que o inimigo bater nele
+                    if (f1.adaptEnabled && !f2.isDummy) f1.tryCopyEnemySpeed(f2);
+                    if (f2.adaptEnabled && !f1.isDummy) f2.tryCopyEnemySpeed(f1);
+
                     if (f1PhasePass) {
                         // Desfaz separação para f1 passar reto pelo dano corporal sem sofrer dano
                         f1.x += nx * overlap;
                         f1.y += ny * overlap;
                         f2.x -= nx * overlap;
                         f2.y -= ny * overlap;
-                        f1.receiveDamage(1, true, { tipo: 'corporal', atacante: f2 });
+                        f1.receiveDamage(1, true, { tipo: 'corporal', atacante: f2, forcePhasePass: true });
                     } else {
                         const f1Dmg = f1.customBodyDmg !== null ? f1.customBodyDmg : f1.collisionDmg;
                         if (f1Dmg > 0) f2.receiveDamage(f1Dmg, true, { tipo: 'corporal', atacante: f1 });
@@ -3162,7 +3337,7 @@
                         f1.y -= ny * overlap;
                         f2.x += nx * overlap;
                         f2.y += ny * overlap;
-                        f2.receiveDamage(1, true, { tipo: 'corporal', atacante: f1 });
+                        f2.receiveDamage(1, true, { tipo: 'corporal', atacante: f1, forcePhasePass: true });
                     } else {
                         const f2Dmg = f2.customBodyDmg !== null ? f2.customBodyDmg : f2.collisionDmg;
                         if (f2Dmg > 0) f1.receiveDamage(f2Dmg, true, { tipo: 'corporal', atacante: f2 });
@@ -3410,7 +3585,7 @@
 
                 // 0f. Parede / reflexão para inimigos com dano corporal (depende do lado da modular)
                 if (b.bodyReflectCooldown > 0) b.bodyReflectCooldown = Math.max(0, b.bodyReflectCooldown - dt);
-                if (b.target) {
+                if (b.target && !(b.target.adaptEnabled && (b.target.adaptedBarriers || b.target.adaptedEvents.has('espelho_modular')))) {
                     const bodyInfo = getFighterBodyDamageInfo(b.target);
                     const hasBodyDamage = bodyInfo.damage > 0;
                     const shouldBlock = b.blockEnemy || (b.reflectBodyDamage && hasBodyDamage);
@@ -3419,6 +3594,14 @@
                         const res = closestPointOnSegment(b.target.x, b.target.y, b.x1, b.y1, b.x2, b.y2);
                         const minD = b.target.radius + halfThick;
                         if (res.dist < minD) {
+                            if (b.target.adaptEnabled) {
+                                // Enfrentou o espelho da modular (25% selar evento) e tocou em barreira (10% ignorar barreiras)
+                                if (b.target.adaptEventRollCooldown <= 0) {
+                                    b.target.adaptEventRollCooldown = 0.45;
+                                    b.target.tryAdaptEvent('espelho_modular', 'ESPELHO DA MODULAR', b.owner);
+                                }
+                                b.target.tryAdaptBarrier('BARREIRA');
+                            }
                             let rawSide = (b.target.x - res.x) * nx + (b.target.y - res.y) * ny;
                             if (Math.abs(rawSide) < 0.001) {
                                 rawSide = -(b.target.vx * nx + b.target.vy * ny);
@@ -3714,6 +3897,12 @@
                 c.duration -= dt;
                 if (c.hitCooldown > 0) c.hitCooldown -= dt;
 
+                const isBarrierCurve = Boolean(c.isBarrier || (c.owner && c.owner.expressao === 'π'));
+                if (isBarrierCurve && c.target && c.target.adaptEnabled && c.target.adaptedBarriers) {
+                    if (!c.alive || c.duration <= 0) curves.splice(i, 1);
+                    continue;
+                }
+
                 if (c.alive && c.target && c.hitCooldown <= 0) {
                     const hitDist = c.target.radius + c.thickness * 0.5;
                     let best = null;
@@ -3740,6 +3929,9 @@
                         const finalDmg = Math.round(best.dano);
                         if (finalDmg > 0) {
                             c.target.receiveDamage(finalDmg);
+                        }
+                        if (isBarrierCurve && c.target.adaptEnabled && !c.target.adaptedBarriers) {
+                            c.target.tryAdaptBarrier('BARREIRA');
                         }
                         if (c.knockback > 0) {
                             const ang = Math.atan2(c.target.y - best.y, c.target.x - best.x);
@@ -3777,19 +3969,85 @@
                 if (obj.touchCooldown > 0) obj.touchCooldown -= dt;
 
                 if (obj.alive && obj.updateFn) {
-                    runSafeHook(
-                        obj,
-                        'atualizar',
-                        obj.updateFn,
-                        [dt, obj, obj.apiEu, obj.apiInimigo, obj.apiArena],
-                        obj.owner
-                    );
+                    const targetIsDelta = Boolean(obj.target && obj.target.adaptEnabled);
+                    const isPiObj = Boolean(obj.dados && typeof obj.dados.dodgeCd === 'number' && typeof obj.dados.hitCd === 'number');
+                    const isZetaObj = Boolean(obj.dados && 'encerrado' in obj.dados && obj.raio === 0 && obj.owner && (obj.owner.expressao === 'ζ(s)' || String(obj.owner.nome || '').toLowerCase().includes('zeta')));
+                    const isCubicObj = Boolean(obj.dados && typeof obj.dados.estado === 'string' && 'trajeto' in obj.dados);
+
+                    let skipUpdateForDelta = false;
+
+                    if (targetIsDelta) {
+                        // 1) Barreira do Pi já adaptada -> ignora para sempre
+                        if (isPiObj && obj.target.adaptedBarriers) {
+                            obj.dados.hitCd = 0.5;
+                            obj.dados.dodgeCd = 0.5;
+                        }
+                        // 2) Atração gravitacional da Zeta já adaptada -> Zeta não pode mais usar
+                        if (isZetaObj && obj.target.adaptedEvents.has('atracao_zeta')) {
+                            obj.dados.encerrado = true;
+                            obj.alive = false;
+                            if (obj.owner) {
+                                obj.owner.invincibleTimer = 0;
+                                const spd = obj.owner.baseSpeed || 200;
+                                const ang = Math.random() * Math.PI * 2;
+                                obj.owner.vx = Math.cos(ang) * spd;
+                                obj.owner.vy = Math.sin(ang) * spd;
+                                spawnFloatingText(obj.owner.x, obj.owner.y - obj.owner.radius - 10, '🔒 ATRAÇÃO SELADA', '#ffd000');
+                            }
+                            addLog(`[${obj.target.expressao}] 🔒 Atração da ζ(s) bloqueada (já adaptado)!`, 'power');
+                            skipUpdateForDelta = true;
+                        }
+                        // 3) Imposição da Cúbica já adaptada -> Cúbica não pode mais usar
+                        if (isCubicObj && obj.target.adaptedEvents.has('imposicao_cubica')) {
+                            obj.dados.ativo = false;
+                            obj.dados.estado = 'concluido';
+                            obj.alive = false;
+                            obj.target.freezeTimer = 0;
+                            if (obj.owner) {
+                                spawnFloatingText(obj.owner.x, obj.owner.y - obj.owner.radius - 10, '🔒 x³ SELADA', '#ffd000');
+                            }
+                            addLog(`[${obj.target.expressao}] 🔒 Imposição da x³ bloqueada (já adaptado)!`, 'power');
+                            skipUpdateForDelta = true;
+                        }
+                    }
+
+                    const prevPiHitCd = isPiObj ? obj.dados.hitCd : null;
+                    const prevCubicEstado = isCubicObj ? obj.dados.estado : null;
+
+                    if (!skipUpdateForDelta) {
+                        runSafeHook(
+                            obj,
+                            'atualizar',
+                            obj.updateFn,
+                            [dt, obj, obj.apiEu, obj.apiInimigo, obj.apiArena],
+                            obj.owner
+                        );
+                    }
+
                     // Se o objeto customizado acabou de capturar/guiar um alvo com anulação pronta (ex: Cúbica x³), anula a curva na hora
                     if (obj.alive && obj.target && obj.target.canNullify() && obj.dados && obj.dados.estado === 'guiando') {
                         obj.alive = false;
                         obj.target.freezeTimer = 0;
                         spawnParticles(obj.target.x, obj.target.y, obj.cor, 18);
                         obj.target.triggerNullify('FUNÇÃO');
+                    }
+
+                    // Rolagens de adaptação do Delta após enfrentar eventos em objetos customizados
+                    if (targetIsDelta && !skipUpdateForDelta) {
+                        // Barreira do Pi: 10% de chance ao encostar
+                        if (isPiObj && !obj.target.adaptedBarriers && prevPiHitCd <= 0 && obj.dados.hitCd > 0.2) {
+                            obj.target.tryAdaptBarrier('BARREIRA');
+                        }
+                        // Atração gravitacional da Zeta: 25% de chance ao enfrentar a puxada
+                        if (isZetaObj && obj.alive && !obj._deltaZetaRolled && obj.elapsed >= 0.35 && !obj.target.adaptedEvents.has('atracao_zeta')) {
+                            obj._deltaZetaRolled = true;
+                            obj.target.tryAdaptEvent('atracao_zeta', 'ATRAÇÃO DA ZETA', obj.owner);
+                        }
+                        // Imposição da Cúbica: 10% de chance ao ser capturado pela linha tracejada
+                        if (isCubicObj && prevCubicEstado === 'aguardando' && obj.dados.estado === 'guiando' && !obj._deltaCubicRolled) {
+                            obj._deltaCubicRolled = true;
+                            obj.target.tryAdaptEvent('imposicao_cubica', 'IMPOSIÇÃO DA CÚBICA', obj.owner, obj.target.adaptImpositionChance);
+                        }
                     }
                 }
 
@@ -4262,8 +4520,52 @@
                     ctx.stroke();
                 }
 
-                if (f.nullifyEnabled) {
-                    if (f.nullifyCooldown <= 0) {
+                if (f.adaptEnabled) {
+                    const wheelR = f.radius + 9;
+                    const flash = f.adaptWheelFlash || 0;
+                    ctx.save();
+                    ctx.strokeStyle = flash > 0.1 ? '#ffffff' : '#ffd000';
+                    ctx.shadowColor = '#ffd000';
+                    ctx.shadowBlur = 8 + flash * 16;
+                    ctx.lineWidth = 1.8 + flash * 1.6;
+                    ctx.globalAlpha = 0.72 + flash * 0.28;
+                    ctx.beginPath();
+                    ctx.arc(f.x, f.y, wheelR, 0, Math.PI * 2);
+                    ctx.stroke();
+
+                    // 8 raios giratórios da roda de adaptação
+                    for (let sp = 0; sp < 8; sp++) {
+                        const a = f.adaptWheelAngle + (sp * Math.PI) / 4;
+                        ctx.beginPath();
+                        ctx.moveTo(f.x + Math.cos(a) * (wheelR - 3), f.y + Math.sin(a) * (wheelR - 3));
+                        ctx.lineTo(f.x + Math.cos(a) * (wheelR + 5), f.y + Math.sin(a) * (wheelR + 5));
+                        ctx.stroke();
+                    }
+
+                    const tags = [];
+                    if (f.adaptedDamage > 0) tags.push(`🛡-${f.adaptedDamage}`);
+                    if (f.adaptedBarriers) tags.push('🚫🧱');
+                    if (f.adaptedEvents.size > 0) tags.push(`🔒×${f.adaptedEvents.size}`);
+                    if (f.copiedSpeed !== null) tags.push(`⚡${Math.round(f.copiedSpeed)}`);
+                    if (tags.length > 0) {
+                        ctx.shadowBlur = 4;
+                        ctx.shadowColor = '#000000';
+                        ctx.font = '800 10px "JetBrains Mono", Consolas, monospace';
+                        ctx.textAlign = 'center';
+                        ctx.fillStyle = '#fde68a';
+                        ctx.fillText(tags.join(' '), f.x, f.y - f.radius - 16);
+                    }
+                    ctx.restore();
+                } else if (f.nullifyEnabled) {
+                    if (f.isEventSealedByOpponent('anular_zero')) {
+                        ctx.font = '800 10px "JetBrains Mono", Consolas, monospace';
+                        ctx.textAlign = 'center';
+                        ctx.fillStyle = '#fde68a';
+                        ctx.shadowColor = '#000000';
+                        ctx.shadowBlur = 4;
+                        ctx.fillText('🔒 ∅ SELADO', f.x, f.y - f.radius - 13);
+                        ctx.shadowBlur = 0;
+                    } else if (f.nullifyCooldown <= 0) {
                         ctx.beginPath();
                         ctx.arc(f.x, f.y, f.radius + 7, 0, Math.PI * 2);
                         ctx.strokeStyle = '#ffffff';
@@ -4589,13 +4891,26 @@
                 if (f.isDummy) {
                     cdBar.style.width = '0%';
                     cdText.textContent = 'Sem poder';
+                } else if (f.adaptEnabled) {
+                    const adaptCount = f.getAdaptationCount();
+                    cdBar.style.width = `${Math.min(100, 18 + adaptCount * 16)}%`;
+                    cdBar.style.background = '#ffd000';
+                    cdText.textContent = f.adaptedDamage > 0
+                        ? `Δ -${f.adaptedDamage} (${adaptCount})`
+                        : `Δ Adapt: ${adaptCount}`;
                 } else if (f.nullifyEnabled) {
-                    const nPct = f.nullifyCooldownMax > 0 ? clamp((1 - f.nullifyCooldown / f.nullifyCooldownMax) * 100, 0, 100) : 100;
-                    cdBar.style.width = `${nPct}%`;
-                    cdBar.style.background = f.nullifyCooldown <= 0 ? '#ffffff' : '#64748b';
-                    cdText.textContent = f.nullifyCooldown <= 0.05
-                        ? '∅ Pronto!'
-                        : `∅ ${f.nullifyCooldown.toFixed(1)}s`;
+                    if (f.isEventSealedByOpponent('anular_zero')) {
+                        cdBar.style.width = '0%';
+                        cdBar.style.background = '#64748b';
+                        cdText.textContent = '🔒 Selado';
+                    } else {
+                        const nPct = f.nullifyCooldownMax > 0 ? clamp((1 - f.nullifyCooldown / f.nullifyCooldownMax) * 100, 0, 100) : 100;
+                        cdBar.style.width = `${nPct}%`;
+                        cdBar.style.background = f.nullifyCooldown <= 0 ? '#ffffff' : '#64748b';
+                        cdText.textContent = f.nullifyCooldown <= 0.05
+                            ? '∅ Pronto!'
+                            : `∅ ${f.nullifyCooldown.toFixed(1)}s`;
+                    }
                 } else {
                     const cdPct = f.cooldownMax > 0 ? clamp((1 - f.cooldownTimer / f.cooldownMax) * 100, 0, 100) : 100;
                     cdBar.style.width = `${cdPct}%`;
