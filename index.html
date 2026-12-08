@@ -2378,6 +2378,7 @@
                 this.limitPinnedPoints = [];
                 this.limitSaveDeathEnabled = false;
                 this.limitSaveDeathAvailable = false;
+                this.limitTpEffect = null;
                 this._pinnedByLimit = null;
                 this._pinnedX = 0;
                 this._pinnedY = 0;
@@ -2579,6 +2580,14 @@
                 // Consome o uso único desta batalha
                 this.limitSaveDeathAvailable = false;
 
+                // Solta de qualquer prisão anterior (ex: outro Limite prendendo este lutador)
+                if (this._pinnedByLimit) {
+                    if (this._pinnedByLimit.limitPinnedEnemy === this) {
+                        this._pinnedByLimit.limitPinnedEnemy = null;
+                    }
+                    this._pinnedByLimit = null;
+                }
+
                 // Se a barreira 360° antiga estava solta prendendo algo, libera antes de reativar no novo local
                 if (this.limitState === 'solta') {
                     this.releaseLimitBarrierEntities(false);
@@ -2587,35 +2596,45 @@
                 const oldX = this.x;
                 const oldY = this.y;
                 const pad = this.radius + this.limitExtraRadius + 10;
-                const minX = Math.min(pad, ARENA_W * 0.45);
-                const maxX = Math.max(ARENA_W - pad, ARENA_W * 0.55);
-                const minY = Math.min(pad, ARENA_H * 0.45);
-                const maxY = Math.max(ARENA_H - pad, ARENA_H * 0.55);
+                const minX = Math.min(pad, ARENA_W * 0.42);
+                const maxX = Math.max(ARENA_W - pad, ARENA_W * 0.58);
+                const minY = Math.min(pad, ARENA_H * 0.42);
+                const maxY = Math.max(ARENA_H - pad, ARENA_H * 0.58);
 
                 const enemy = fighters[1 - this.slot];
-                let nx = minX + Math.random() * (maxX - minX);
-                let ny = minY + Math.random() * (maxY - minY);
+                const minDistOld = 180;
+                const safeEnemyDist = enemy ? (this.radius + this.limitExtraRadius + enemy.radius + 48) : 0;
 
-                // Tenta até 8 vezes cair em um ponto aleatório que não esteja já colado em cima do inimigo
-                if (enemy) {
-                    const safeDist = this.radius + this.limitExtraRadius + enemy.radius + 36;
-                    for (let attempt = 0; attempt < 8; attempt++) {
-                        const cx = minX + Math.random() * (maxX - minX);
-                        const cy = minY + Math.random() * (maxY - minY);
-                        if (Math.hypot(cx - enemy.x, cy - enemy.y) >= safeDist) {
-                            nx = cx;
-                            ny = cy;
-                            break;
-                        }
+                // Sorteia até 24 candidatos aleatórios e escolhe o primeiro seguro (longe da posição antiga e do inimigo)
+                let bestX = minX + Math.random() * (maxX - minX);
+                let bestY = minY + Math.random() * (maxY - minY);
+                let bestScore = -Infinity;
+
+                for (let attempt = 0; attempt < 24; attempt++) {
+                    const cx = minX + Math.random() * (maxX - minX);
+                    const cy = minY + Math.random() * (maxY - minY);
+                    const dOld = Math.hypot(cx - oldX, cy - oldY);
+                    const dEn = enemy ? Math.hypot(cx - enemy.x, cy - enemy.y) : 999;
+
+                    if (dOld >= minDistOld && dEn >= safeEnemyDist) {
+                        bestX = cx;
+                        bestY = cy;
+                        break;
+                    }
+                    const score = Math.min(dOld, minDistOld) + Math.min(dEn, safeEnemyDist) * 1.4;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestX = cx;
+                        bestY = cy;
                     }
                 }
 
-                this.x = clamp(nx, this.radius, ARENA_W - this.radius);
-                this.y = clamp(ny, this.radius, ARENA_H - this.radius);
+                this.x = clamp(bestX, this.radius, ARENA_W - this.radius);
+                this.y = clamp(bestY, this.radius, ARENA_H - this.radius);
                 this.trail = [];
                 this.freezeTimer = 0;
-                this.collisionCooldown = Math.max(this.collisionCooldown, 0.25);
-                this.limitGraceTimer = 0.28;
+                this.collisionCooldown = Math.max(this.collisionCooldown, 0.35);
+                this.limitGraceTimer = 0.5;
 
                 // Reativa o escudo / barreira 360° imediatamente no novo ponto
                 this.limitState = 'pronta';
@@ -2624,6 +2643,7 @@
                 this.limitY = this.y;
                 this.limitRadius = this.radius + this.limitExtraRadius;
                 this.limitFlash = 1.0;
+                this.limitTpEffect = { x1: oldX, y1: oldY, x2: this.x, y2: this.y, timer: 0.75, max: 0.75 };
 
                 // Garante movimento normal ao reaparecer
                 const spd = this.targetSpeed || this.baseSpeed || 220;
@@ -2631,9 +2651,9 @@
                 this.vx = Math.cos(ang) * spd;
                 this.vy = Math.sin(ang) * spd;
 
-                spawnParticles(oldX, oldY, this.cor, 20);
-                spawnParticles(this.x, this.y, '#ffffff', 22);
-                spawnParticles(this.x, this.y, this.cor, 18);
+                spawnParticles(oldX, oldY, this.cor, 24);
+                spawnParticles(this.x, this.y, '#ffffff', 26);
+                spawnParticles(this.x, this.y, this.cor, 20);
                 spawnFloatingText(oldX, oldY - this.radius - 10, '⚡ EVITOU MORTE!', '#ffe600');
                 spawnFloatingText(this.x, this.y - this.radius - 12, '🛡️ TELEPORTE 360°!', this.cor);
                 sound.tone(720, 0.18, 'sine', 0.09, 1220);
@@ -2700,6 +2720,10 @@
                 }
                 if (this.limitGraceTimer > 0) this.limitGraceTimer = Math.max(0, this.limitGraceTimer - dt);
                 if (this.limitFlash > 0) this.limitFlash = Math.max(0, this.limitFlash - dt * 2.2);
+                if (this.limitTpEffect) {
+                    this.limitTpEffect.timer -= dt;
+                    if (this.limitTpEffect.timer <= 0) this.limitTpEffect = null;
+                }
                 if (this._pinnedByLimit) {
                     this.vx = 0;
                     this.vy = 0;
@@ -3920,6 +3944,7 @@
                     f.limitY = f.y;
                     f.limitRadius = f.radius + f.limitExtraRadius;
                     f.limitPinnedPoints = [];
+                    if (f.limitGraceTimer > 0) continue;
                 } else if (f.limitState === 'solta') {
                     f.limitTimer -= dt;
                     if (f.limitTimer <= 0) {
@@ -4911,6 +4936,40 @@
         function drawLimitBarriers() {
             fighters.forEach(f => {
                 if (!f || !f.limitEnabled) return;
+
+                // Feixe visual e portais do teleporte de emergência
+                if (f.limitTpEffect && f.limitTpEffect.timer > 0) {
+                    const ef = f.limitTpEffect;
+                    const p = clamp(ef.timer / Math.max(0.01, ef.max), 0, 1);
+                    ctx.save();
+                    ctx.globalAlpha = p;
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.shadowColor = f.cor;
+                    ctx.shadowBlur = 16;
+                    ctx.lineWidth = 3.5 * p;
+                    ctx.setLineDash([10, 6]);
+                    ctx.beginPath();
+                    ctx.moveTo(ef.x1, ef.y1);
+                    ctx.lineTo(ef.x2, ef.y2);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+
+                    // Portal de saída (ponto antigo)
+                    ctx.strokeStyle = f.cor;
+                    ctx.lineWidth = 3 * p;
+                    ctx.beginPath();
+                    ctx.arc(ef.x1, ef.y1, f.radius * (1.5 - 0.5 * p), 0, Math.PI * 2);
+                    ctx.stroke();
+
+                    // Portal de chegada (ponto novo)
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 3.5 * p;
+                    ctx.beginPath();
+                    ctx.arc(ef.x2, ef.y2, (f.radius + f.limitExtraRadius) * (1.35 - 0.35 * p), 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+
                 if (f.limitState !== 'pronta' && f.limitState !== 'solta') return;
 
                 const bx = f.limitState === 'pronta' ? f.x : f.limitX;
