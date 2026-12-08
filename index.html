@@ -1828,7 +1828,8 @@
                     { code: 'eu.teletransportar();', desc: 'Teletransporta para (x, y) ou ponto aleatório seguro se vazio.' },
                     { code: 'eu.multiplicarVelocidade(1.6, 3);', desc: 'Multiplica a velocidade por um fator durante N segundos.' },
                     { code: 'eu.alterarTamanho(1.4, 3);', desc: 'Altera temporariamente o raio do círculo.' },
-                    { code: 'eu.invencivel(2);', desc: 'Imunidade temporária a todo dano por N segundos.' }
+                    { code: 'eu.invencivel(2);', desc: 'Imunidade temporária a todo dano por N segundos.' },
+                    { code: 'eu.ativarAnulacao({ duracaoRecarga: 5, fatorVelocidade: 0.5 });', desc: 'Passiva de anulação: o próximo poder, estrutura ou dano tocado some sem causar dano; depois fica N segundos lento e sem anular.' }
                 ]
             },
             {
@@ -2339,6 +2340,11 @@
                 this.speedMultTimer = 0;
                 this.speedCap = 4;
                 this.phaseDodgeChance = 0;
+                this.nullifyEnabled = false;
+                this.nullifyCooldown = 0;
+                this.nullifyCooldownMax = 5;
+                this.nullifySlowFactor = 0.5;
+                this.nullifyGraceTimer = 0;
                 this.sizeMult = 1;
                 this.sizeMultTimer = 0;
                 this.invincibleTimer = 0;
@@ -2350,7 +2356,33 @@
 
             get targetSpeed() {
                 if (this.freezeTimer > 0) return 0;
-                return this.baseSpeed * this.speedMult;
+                const nullSlow = (this.nullifyEnabled && this.nullifyCooldown > 0) ? this.nullifySlowFactor : 1;
+                return this.baseSpeed * this.speedMult * nullSlow;
+            }
+
+            canNullify() {
+                return this.nullifyEnabled && this.nullifyCooldown <= 0;
+            }
+
+            triggerNullify(label = 'PODER') {
+                if (!this.canNullify()) return false;
+                this.nullifyCooldown = this.nullifyCooldownMax;
+                this.nullifyGraceTimer = 0.18;
+
+                // Reduz imediatamente a velocidade atual para metade
+                const slowedSpeed = this.targetSpeed;
+                const mag = Math.hypot(this.vx, this.vy);
+                if (mag > slowedSpeed && mag > 0.1) {
+                    this.vx = (this.vx / mag) * slowedSpeed;
+                    this.vy = (this.vy / mag) * slowedSpeed;
+                }
+
+                spawnParticles(this.x, this.y, '#ffffff', 16);
+                spawnParticles(this.x, this.y, this.cor, 12);
+                spawnFloatingText(this.x, this.y - this.radius - 10, `∅ ${label}`, '#e2e8f0');
+                sound.tone(320, 0.15, 'sine', 0.08, 120);
+                addLog(`[${this.expressao}] ∅ Anulou ${label.toLowerCase()}! (${this.nullifyCooldownMax}s com velocidade pela metade e sem anular)`, 'power');
+                return true;
             }
 
             update(dt, enemy) {
@@ -2370,6 +2402,8 @@
 
                 if (this.invincibleTimer > 0) this.invincibleTimer = Math.max(0, this.invincibleTimer - dt);
                 if (this.freezeTimer > 0) this.freezeTimer = Math.max(0, this.freezeTimer - dt);
+                if (this.nullifyCooldown > 0) this.nullifyCooldown = Math.max(0, this.nullifyCooldown - dt);
+                if (this.nullifyGraceTimer > 0) this.nullifyGraceTimer = Math.max(0, this.nullifyGraceTimer - dt);
                 if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt * 5);
                 if (this.collisionCooldown > 0) this.collisionCooldown = Math.max(0, this.collisionCooldown - dt);
 
@@ -2451,6 +2485,16 @@
                     spawnFloatingText(this.x, this.y - this.radius - 4, `${Math.round(dmg)} (∞)`, '#a7f3d0');
                     if (!silent) sound.hit();
                     return dmg;
+                }
+
+                if (this.nullifyEnabled) {
+                    if (this.nullifyGraceTimer > 0) {
+                        return 0;
+                    }
+                    if (this.canNullify()) {
+                        this.triggerNullify('DANO');
+                        return 0;
+                    }
                 }
 
                 // Chance de espelhar para o outro lado da linha da barreira ao sofrer dano corporal
@@ -2636,6 +2680,15 @@
                 invencivel: (segundos = 2) => {
                     self.invincibleTimer = Math.max(self.invincibleTimer, clamp(Number(segundos) || 2, 0.1, 15));
                     spawnFloatingText(self.x, self.y - self.radius - 10, 'INVENCÍVEL', '#ffe600');
+                },
+                ativarAnulacao: (opts = {}) => {
+                    self.nullifyEnabled = true;
+                    if (opts && opts.duracaoRecarga !== undefined) {
+                        self.nullifyCooldownMax = clamp(Number(opts.duracaoRecarga) || 5, 0.5, 30);
+                    }
+                    if (opts && opts.fatorVelocidade !== undefined) {
+                        self.nullifySlowFactor = clamp(Number(opts.fatorVelocidade) || 0.5, 0.1, 1);
+                    }
                 }
             };
 
@@ -2686,6 +2739,13 @@
                     spawnParticles(enemy.x, enemy.y, self.cor, 10);
                 },
                 congelar: (segundos = 2) => {
+                    if (enemy.nullifyEnabled) {
+                        if (enemy.nullifyGraceTimer > 0) return;
+                        if (enemy.canNullify()) {
+                            enemy.triggerNullify('CONGELAMENTO');
+                            return;
+                        }
+                    }
                     enemy.freezeTimer = Math.max(enemy.freezeTimer, clamp(Number(segundos) || 2, 0.1, 10));
                     spawnFloatingText(enemy.x, enemy.y - enemy.radius - 8, '❄ CONGELADO', '#7dd3fc');
                     spawnParticles(enemy.x, enemy.y, '#7dd3fc', 14);
@@ -3401,7 +3461,135 @@
             }
         }
 
+        function updateNullifiers() {
+            for (let fi = 0; fi < fighters.length; fi++) {
+                const f = fighters[fi];
+                if (!f || !f.canNullify()) continue;
+
+                let nullified = false;
+
+                // 1) Barreiras (ex: |x|)
+                for (let i = barriers.length - 1; i >= 0 && !nullified; i--) {
+                    const b = barriers[i];
+                    if (!b.alive || b.target !== f) continue;
+                    const res = closestPointOnSegment(f.x, f.y, b.x1, b.y1, b.x2, b.y2);
+                    if (res.dist <= f.radius + b.thickness * 0.5 + 3) {
+                        b.alive = false;
+                        barriers.splice(i, 1);
+                        spawnParticles(res.x, res.y, b.color, 18);
+                        f.triggerNullify('BARREIRA');
+                        nullified = true;
+                    }
+                }
+                if (nullified) continue;
+
+                // 2) Curvas matemáticas (ex: x², π, φ)
+                for (let i = curves.length - 1; i >= 0 && !nullified; i--) {
+                    const c = curves[i];
+                    if (!c.alive || c.target !== f) continue;
+                    const hitDist = f.radius + c.thickness * 0.5 + 2;
+                    let hitPt = null;
+                    for (let k = 0; k < c.points.length - 1; k++) {
+                        const a = c.points[k];
+                        const b = c.points[k + 1];
+                        const res = closestPointOnSegment(f.x, f.y, a.x, a.y, b.x, b.y);
+                        if (res.dist <= hitDist) {
+                            hitPt = res;
+                            break;
+                        }
+                    }
+                    if (hitPt) {
+                        c.alive = false;
+                        // Remove também controladores vinculados a esta curva (ex: arco de π ou espiral de φ)
+                        for (let ci = customObjects.length - 1; ci >= 0; ci--) {
+                            const co = customObjects[ci];
+                            if (!co.alive || co.owner !== c.owner) continue;
+                            if (co.dados && (co.dados.curva === c || typeof co.dados.dodgeCd === 'number')) {
+                                co.alive = false;
+                            }
+                        }
+                        curves.splice(i, 1);
+                        spawnParticles(hitPt.x, hitPt.y, c.color, 18);
+                        f.triggerNullify('FUNÇÃO');
+                        nullified = true;
+                    }
+                }
+                if (nullified) continue;
+
+                // 3) Projéteis
+                for (let i = projectiles.length - 1; i >= 0 && !nullified; i--) {
+                    const p = projectiles[i];
+                    if (p.target !== f) continue;
+                    if (Math.hypot(p.x - f.x, p.y - f.y) <= f.radius + p.radius + 2) {
+                        spawnParticles(p.x, p.y, p.color, 14);
+                        projectiles.splice(i, 1);
+                        f.triggerNullify('PROJÉTIL');
+                        nullified = true;
+                    }
+                }
+                if (nullified) continue;
+
+                // 4) Ondas de choque
+                for (let i = shockwaves.length - 1; i >= 0 && !nullified; i--) {
+                    const s = shockwaves[i];
+                    if (s.target !== f) continue;
+                    if (Math.hypot(s.x - f.x, s.y - f.y) <= s.radius + f.radius + 2) {
+                        spawnParticles(f.x, f.y, s.color, 16);
+                        shockwaves.splice(i, 1);
+                        f.triggerNullify('ONDA');
+                        nullified = true;
+                    }
+                }
+                if (nullified) continue;
+
+                // 5) Zonas / armadilhas
+                for (let i = zones.length - 1; i >= 0 && !nullified; i--) {
+                    const z = zones[i];
+                    if (!z.alive || z.target !== f) continue;
+                    if (Math.hypot(z.x - f.x, z.y - f.y) <= z.radius + f.radius) {
+                        z.alive = false;
+                        zones.splice(i, 1);
+                        spawnParticles(z.x, z.y, z.color, 16);
+                        f.triggerNullify('ZONA');
+                        nullified = true;
+                    }
+                }
+                if (nullified) continue;
+
+                // 6) Órbitas
+                for (let i = orbits.length - 1; i >= 0 && !nullified; i--) {
+                    const o = orbits[i];
+                    if (o.target !== f) continue;
+                    const ox = o.owner.x + Math.cos(o.angle) * o.orbitRadius;
+                    const oy = o.owner.y + Math.sin(o.angle) * o.orbitRadius;
+                    if (Math.hypot(ox - f.x, oy - f.y) <= f.radius + o.sphereRadius + 2) {
+                        spawnParticles(ox, oy, o.color, 14);
+                        orbits.splice(i, 1);
+                        f.triggerNullify('ÓRBITA');
+                        nullified = true;
+                    }
+                }
+                if (nullified) continue;
+
+                // 7) Objetos customizados tocáveis (com aoTocar e raio > 0)
+                for (let i = customObjects.length - 1; i >= 0 && !nullified; i--) {
+                    const obj = customObjects[i];
+                    if (!obj.alive || obj.target !== f || !obj.touchFn || obj.raio <= 0) continue;
+                    if (Math.hypot(obj.x - f.x, obj.y - f.y) <= f.radius + obj.raio) {
+                        obj.alive = false;
+                        customObjects.splice(i, 1);
+                        spawnParticles(obj.x, obj.y, obj.cor, 16);
+                        f.triggerNullify('PODER');
+                        nullified = true;
+                    }
+                }
+            }
+        }
+
         function updateArenaEffects(dt) {
+            // -1. Anulação do Zero (roda antes de barreiras e colisões de efeitos)
+            updateNullifiers();
+
             // 0. Barreiras refletoras (rodam antes para interceptar ataques no mesmo frame)
             updateBarriers(dt);
 
@@ -3596,6 +3784,13 @@
                         [dt, obj, obj.apiEu, obj.apiInimigo, obj.apiArena],
                         obj.owner
                     );
+                    // Se o objeto customizado acabou de capturar/guiar um alvo com anulação pronta (ex: Cúbica x³), anula a curva na hora
+                    if (obj.alive && obj.target && obj.target.canNullify() && obj.dados && obj.dados.estado === 'guiando') {
+                        obj.alive = false;
+                        obj.target.freezeTimer = 0;
+                        spawnParticles(obj.target.x, obj.target.y, obj.cor, 18);
+                        obj.target.triggerNullify('FUNÇÃO');
+                    }
                 }
 
                 if (obj.alive && obj.target && obj.touchFn && obj.raio > 0 && obj.touchCooldown <= 0) {
@@ -4067,12 +4262,42 @@
                     ctx.stroke();
                 }
 
-                const cdProg = f.cooldownMax > 0 ? clamp(1 - f.cooldownTimer / f.cooldownMax, 0, 1) : 1;
-                ctx.beginPath();
-                ctx.arc(f.x, f.y, f.radius + 4.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cdProg);
-                ctx.strokeStyle = cdProg >= 0.99 ? '#ffffff' : hexToRgba(f.cor, 0.85);
-                ctx.lineWidth = 2.6;
-                ctx.stroke();
+                if (f.nullifyEnabled) {
+                    if (f.nullifyCooldown <= 0) {
+                        ctx.beginPath();
+                        ctx.arc(f.x, f.y, f.radius + 7, 0, Math.PI * 2);
+                        ctx.strokeStyle = '#ffffff';
+                        ctx.shadowColor = '#ffffff';
+                        ctx.shadowBlur = 12;
+                        ctx.lineWidth = 2.4;
+                        ctx.stroke();
+                        ctx.shadowBlur = 0;
+                    } else {
+                        const recProg = clamp(1 - f.nullifyCooldown / Math.max(0.1, f.nullifyCooldownMax), 0, 1);
+                        ctx.beginPath();
+                        ctx.arc(f.x, f.y, f.radius + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * recProg);
+                        ctx.strokeStyle = 'rgba(148, 163, 184, 0.75)';
+                        ctx.setLineDash([4, 4]);
+                        ctx.lineWidth = 2.2;
+                        ctx.stroke();
+                        ctx.setLineDash([]);
+
+                        ctx.font = '800 10px "JetBrains Mono", Consolas, monospace';
+                        ctx.textAlign = 'center';
+                        ctx.fillStyle = '#cbd5e1';
+                        ctx.shadowColor = '#000000';
+                        ctx.shadowBlur = 4;
+                        ctx.fillText(`∅ ${f.nullifyCooldown.toFixed(1)}s • ½ vel`, f.x, f.y - f.radius - 13);
+                        ctx.shadowBlur = 0;
+                    }
+                } else {
+                    const cdProg = f.cooldownMax > 0 ? clamp(1 - f.cooldownTimer / f.cooldownMax, 0, 1) : 1;
+                    ctx.beginPath();
+                    ctx.arc(f.x, f.y, f.radius + 4.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cdProg);
+                    ctx.strokeStyle = cdProg >= 0.99 ? '#ffffff' : hexToRgba(f.cor, 0.85);
+                    ctx.lineWidth = 2.6;
+                    ctx.stroke();
+                }
 
                 ctx.shadowColor = f.freezeTimer > 0 ? '#7dd3fc' : f.cor;
                 ctx.shadowBlur = f.hitFlash > 0 ? 28 : 18;
@@ -4364,6 +4589,13 @@
                 if (f.isDummy) {
                     cdBar.style.width = '0%';
                     cdText.textContent = 'Sem poder';
+                } else if (f.nullifyEnabled) {
+                    const nPct = f.nullifyCooldownMax > 0 ? clamp((1 - f.nullifyCooldown / f.nullifyCooldownMax) * 100, 0, 100) : 100;
+                    cdBar.style.width = `${nPct}%`;
+                    cdBar.style.background = f.nullifyCooldown <= 0 ? '#ffffff' : '#64748b';
+                    cdText.textContent = f.nullifyCooldown <= 0.05
+                        ? '∅ Pronto!'
+                        : `∅ ${f.nullifyCooldown.toFixed(1)}s`;
                 } else {
                     const cdPct = f.cooldownMax > 0 ? clamp((1 - f.cooldownTimer / f.cooldownMax) * 100, 0, 100) : 100;
                     cdBar.style.width = `${cdPct}%`;
