@@ -1833,7 +1833,8 @@
                     { code: 'eu.ativarAdaptacao({ chanceDano: 0.10, chanceBarreira: 0.10, chanceEvento: 0.25, chanceImposicao: 0.10, chanceVelocidade: 0.25 });', desc: 'Passiva de adaptação (Δ): adapta-se a danos (redução cumulativa), barreiras (ignora para sempre), eventos inimigos (sela o evento) e copia velocidade ao apanhar.' },
                     { code: 'eu.ativarLimite({ raioExtra: 24, duracaoSolta: 2, duracaoRecarga: 5, velocidadeFuga: 520, salvarMorte: true });', desc: 'Passiva do Limite (lim): barreira 360° que para tudo que encostar, solta e lança na direção oposta (±45°) por 2s (5s recarga). Com salvarMorte: true, evita 1 golpe fatal por batalha teleportando aleatoriamente com o escudo 360° ativo.' },
                     { code: 'eu.ativarFeixeLuz(true);', desc: 'Ativa feixe de luz contínuo refletindo nas paredes atrás do círculo (intensifica conforme a velocidade aumenta).' },
-                    { code: 'eu.receberDano(20);', desc: 'Aplica dano no próprio lutador (útil para ataques refletidos contra quem lançou).' }
+                    { code: 'eu.receberDano(20);', desc: 'Aplica dano no próprio lutador (útil para ataques refletidos contra quem lançou).' },
+                    { code: 'eu.ativarBarreiraPi({ x: eu.x, y: eu.y, raio: 78, espessura: 11, anguloInicial: -Math.PI / 2, anguloFinal: 0, span: Math.PI / 2, cor: eu.cor });', desc: 'Ativa uma barreira defensiva em arco (como a de π) que bloqueia projéteis, curvas, ondas, órbitas e golpes vindos através do setor protegido.' }
                 ]
             },
             {
@@ -2398,6 +2399,7 @@
                 this.lightBeamEnabled = false;
                 this.beamSegments = [];
                 this.frameSegments = [];
+                this.piArcShield = null;
             }
 
             get targetSpeed() {
@@ -2405,6 +2407,52 @@
                 const nullSlow = (this.nullifyEnabled && this.nullifyCooldown > 0) ? this.nullifySlowFactor : 1;
                 const base = this.copiedSpeed !== null ? this.copiedSpeed : this.baseSpeed;
                 return base * this.speedMult * nullSlow;
+            }
+
+            isAngleInPiArc(ang, extraMargin = 0.09) {
+                const arc = this.piArcShield;
+                if (!arc || !arc.active) return false;
+                if (arc.span >= Math.PI * 2 - 1e-4) return true;
+                const diff = ((ang - arc.startAngle) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+                return diff <= arc.span + extraMargin || diff >= (Math.PI * 2 - extraMargin);
+            }
+
+            isBlockedByPiArc(srcX, srcY, attacker = null) {
+                const arc = this.piArcShield;
+                if (!arc || !arc.active) return null;
+                if (attacker && attacker.adaptEnabled && attacker.adaptedBarriers) return null;
+                const dx = srcX - arc.x;
+                const dy = srcY - arc.y;
+                const dist = Math.hypot(dx, dy);
+                if (dist < 1e-3) {
+                    if (arc.span >= Math.PI * 2 - 1e-4) {
+                        return { hitX: arc.x, hitY: arc.y - arc.radius, ang: -Math.PI / 2 };
+                    }
+                    return null;
+                }
+                const ang = Math.atan2(dy, dx);
+                if (!this.isAngleInPiArc(ang)) return null;
+                return {
+                    hitX: arc.x + Math.cos(ang) * arc.radius,
+                    hitY: arc.y + Math.sin(ang) * arc.radius,
+                    ang
+                };
+            }
+
+            triggerPiArcBlock(hitX, hitY, label = 'GOLPE', attacker = null) {
+                const arc = this.piArcShield;
+                if (!arc) return;
+                arc.flashTimer = 0.34;
+                spawnParticles(hitX, hitY, '#ffffff', 11);
+                spawnParticles(hitX, hitY, arc.color || this.cor, 10);
+                if ((arc.textCooldown || 0) <= 0) {
+                    arc.textCooldown = 0.22;
+                    spawnFloatingText(hitX, hitY - 10, `🛡️ BLOQUEADO (π)`, arc.color || this.cor);
+                }
+                sound.tone(680, 0.1, 'triangle', 0.07, 960);
+                if (attacker && attacker.adaptEnabled && !attacker.adaptedBarriers) {
+                    attacker.tryAdaptBarrier('BARREIRA');
+                }
             }
 
             isEventSealedByOpponent(eventKey) {
@@ -2740,6 +2788,14 @@
                     this.x = this._pinnedX;
                     this.y = this._pinnedY;
                 }
+                if (this.piArcShield && this.piArcShield.active) {
+                    if (this.piArcShield.flashTimer > 0) {
+                        this.piArcShield.flashTimer = Math.max(0, this.piArcShield.flashTimer - dt);
+                    }
+                    if (this.piArcShield.textCooldown > 0) {
+                        this.piArcShield.textCooldown = Math.max(0, this.piArcShield.textCooldown - dt);
+                    }
+                }
                 if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt * 5);
                 if (this.collisionCooldown > 0) this.collisionCooldown = Math.max(0, this.collisionCooldown - dt);
 
@@ -2953,6 +3009,22 @@
                     if (this.canNullify()) {
                         this.triggerNullify('DANO');
                         return 0;
+                    }
+                }
+
+                // Barreira em arco do Pi (π): bloqueia golpes que chegam atravessando o setor protegido
+                if (this.piArcShield && this.piArcShield.active && !meta.ignoraBarreira && !meta.ignorarBarreiras) {
+                    const atk = meta.atacante || fighters[1 - this.slot];
+                    const isPurpleTrueDmg = Boolean(meta.refletido && atk && atk.limitEnabled);
+                    const isDeltaIgnoring = Boolean(atk && atk.adaptEnabled && atk.adaptedBarriers);
+                    if (!isPurpleTrueDmg && !isDeltaIgnoring) {
+                        const srcX = Number.isFinite(meta.origemX) ? meta.origemX : (atk ? atk.x : this.x);
+                        const srcY = Number.isFinite(meta.origemY) ? meta.origemY : (atk ? atk.y : this.y);
+                        const block = this.isBlockedByPiArc(srcX, srcY, atk);
+                        if (block) {
+                            this.triggerPiArcBlock(block.hitX, block.hitY, 'GOLPE', atk);
+                            return 0;
+                        }
                     }
                 }
 
@@ -3176,6 +3248,30 @@
                 ativarFeixeLuz: (ativo = true) => {
                     self.lightBeamEnabled = Boolean(ativo);
                     if (!self.lightBeamEnabled) self.beamSegments = [];
+                },
+                ativarBarreiraPi: (opts = {}) => {
+                    const span = clamp(Number(opts.span ?? Math.PI * 2), 0.1, Math.PI * 2);
+                    const startAngle = Number.isFinite(Number(opts.anguloInicial)) ? Number(opts.anguloInicial) : -Math.PI / 2;
+                    const endAngle = Number.isFinite(Number(opts.anguloFinal)) ? Number(opts.anguloFinal) : (startAngle + span);
+                    self.piArcShield = {
+                        active: true,
+                        x: Number.isFinite(Number(opts.x)) ? Number(opts.x) : self.x,
+                        y: Number.isFinite(Number(opts.y)) ? Number(opts.y) : self.y,
+                        radius: clamp(Number(opts.raio) || 78, self.radius + 8, 280),
+                        thickness: clamp(Number(opts.espessura) || 11, 4, 40),
+                        startAngle,
+                        endAngle,
+                        span,
+                        damage: clamp(Number(opts.dano) || 0, 0, 500),
+                        color: typeof opts.cor === 'string' && opts.cor.trim() ? opts.cor : self.cor,
+                        flashTimer: 0,
+                        textCooldown: 0
+                    };
+                    return self.piArcShield;
+                },
+                desativarBarreiraPi: () => {
+                    if (self.piArcShield) self.piArcShield.active = false;
+                    self.piArcShield = null;
                 },
                 alterarTamanho: (fator = 1.35, segundos = 3) => {
                     self.sizeMult = clamp(Number(fator) || 1.35, 0.35, 3);
@@ -4380,6 +4476,10 @@
                                 co.alive = false;
                             }
                         }
+                        if (c.owner && c.owner.piArcShield && (c.isBarrier || c.owner.expressao === 'π')) {
+                            c.owner.piArcShield.active = false;
+                            c.owner.piArcShield = null;
+                        }
                         curves.splice(i, 1);
                         spawnParticles(hitPt.x, hitPt.y, c.color, 18);
                         f.triggerNullify('FUNÇÃO');
@@ -4496,9 +4596,27 @@
                 if (p.trail.length > 8) p.trail.shift();
 
                 if (p.target) {
+                    // Barreira em arco do Pi (π): intercepta projéteis diretamente na borda do arco
+                    if (p.target.piArcShield && p.target.piArcShield.active && !(p.owner && p.owner.adaptEnabled && p.owner.adaptedBarriers)) {
+                        const arc = p.target.piArcShield;
+                        const dArc = Math.hypot(p.x - arc.x, p.y - arc.y);
+                        const angP = Math.atan2(p.y - arc.y, p.x - arc.x);
+                        const prevPt = p.trail.length >= 2 ? p.trail[p.trail.length - 2] : null;
+                        const prevDist = prevPt ? Math.hypot(prevPt.x - arc.x, prevPt.y - arc.y) : dArc;
+                        const crossedArc = (prevDist >= arc.radius - 2 && dArc <= arc.radius + p.radius + arc.thickness * 0.5 + 2) ||
+                                           Math.abs(dArc - arc.radius) <= p.radius + arc.thickness * 0.5 + 3;
+                        if (crossedArc && p.target.isAngleInPiArc(angP)) {
+                            const hx = arc.x + Math.cos(angP) * arc.radius;
+                            const hy = arc.y + Math.sin(angP) * arc.radius;
+                            p.target.triggerPiArcBlock(hx, hy, 'PROJÉTIL', p.owner);
+                            projectiles.splice(i, 1);
+                            continue;
+                        }
+                    }
+
                     const d = Math.hypot(p.target.x - p.x, p.target.y - p.y);
                     if (d < p.target.radius + p.radius) {
-                        p.target.receiveDamage(p.damage);
+                        p.target.receiveDamage(p.damage, false, { origem: 'projetil', atacante: p.owner, origemX: p.x, origemY: p.y });
                         spawnParticles(p.x, p.y, p.color, 12);
                         screenShake = Math.max(screenShake, 0.1);
                         projectiles.splice(i, 1);
@@ -4524,10 +4642,23 @@
                 s.radius += expandSpeed * dt;
 
                 if (!s.hitApplied && s.target) {
+                    if (s.target.piArcShield && s.target.piArcShield.active) {
+                        const arc = s.target.piArcShield;
+                        const dArc = Math.hypot(arc.x - s.x, arc.y - s.y);
+                        if (dArc <= s.radius + arc.radius + 2) {
+                            const blk = s.target.isBlockedByPiArc(s.x, s.y, s.owner);
+                            if (blk) {
+                                s.hitApplied = true;
+                                s.target.triggerPiArcBlock(blk.hitX, blk.hitY, 'ONDA', s.owner);
+                                continue;
+                            }
+                        }
+                    }
+
                     const d = Math.hypot(s.target.x - s.x, s.target.y - s.y);
                     if (d <= s.radius + s.target.radius) {
                         s.hitApplied = true;
-                        if (s.damage > 0) s.target.receiveDamage(s.damage);
+                        if (s.damage > 0) s.target.receiveDamage(s.damage, false, { origem: 'onda', atacante: s.owner, origemX: s.x, origemY: s.y });
                         if (s.knockback > 0) {
                             const ang = Math.atan2(s.target.y - s.y, s.target.x - s.x);
                             s.target.vx = Math.cos(ang) * s.knockback;
@@ -4569,7 +4700,7 @@
                             if (z.hitCooldown <= 0) {
                                 z.hitCooldown = z.hitInterval;
                                 if (z.directDamage > 0) {
-                                    z.target.receiveDamage(z.directDamage);
+                                    z.target.receiveDamage(z.directDamage, false, { origem: 'zona', atacante: z.owner, origemX: z.x, origemY: z.y });
                                     spawnParticles(z.target.x, z.target.y, z.color, 10);
                                 }
                                 if (z.onTouch) {
@@ -4583,7 +4714,7 @@
                             z.tickAcc += dt;
                             if (z.tickAcc >= z.hitInterval) {
                                 z.tickAcc -= z.hitInterval;
-                                z.target.receiveDamage(z.dps * z.hitInterval, true);
+                                z.target.receiveDamage(z.dps * z.hitInterval, true, { origem: 'zona', atacante: z.owner, origemX: z.x, origemY: z.y });
                                 spawnParticles(z.target.x, z.target.y, z.color, 4);
                                 if (z.destroyOnHit) z.alive = false;
                             }
@@ -4628,9 +4759,22 @@
 
                     if (best && best.dist <= hitDist) {
                         c.hitCooldown = c.hitInterval;
+
+                        // Verifica se a curva atravessou a barreira em arco do Pi (π)
+                        if (c.target.piArcShield && c.target.piArcShield.active) {
+                            const origX = Number.isFinite(c.originX) ? c.originX : (c.owner ? c.owner.x : best.x);
+                            const origY = Number.isFinite(c.originY) ? c.originY : (c.owner ? c.owner.y : best.y);
+                            const blkCurve = c.target.isBlockedByPiArc(best.x, best.y, c.owner) ||
+                                             c.target.isBlockedByPiArc(origX, origY, c.owner);
+                            if (blkCurve) {
+                                c.target.triggerPiArcBlock(blkCurve.hitX, blkCurve.hitY, 'CURVA', c.owner);
+                                continue;
+                            }
+                        }
+
                         const finalDmg = Math.round(best.dano);
                         if (finalDmg > 0) {
-                            c.target.receiveDamage(finalDmg);
+                            c.target.receiveDamage(finalDmg, false, { origem: 'curva', atacante: c.owner, origemX: best.x, origemY: best.y });
                         }
                         if (isBarrierCurve && c.target.adaptEnabled && !c.target.adaptedBarriers) {
                             c.target.tryAdaptBarrier('BARREIRA');
@@ -4806,10 +4950,23 @@
                 const oy = o.owner.y + Math.sin(o.angle) * o.orbitRadius;
 
                 if (o.target && o.hitCooldown <= 0) {
+                    if (o.target.piArcShield && o.target.piArcShield.active && !(o.owner && o.owner.adaptEnabled && o.owner.adaptedBarriers)) {
+                        const arc = o.target.piArcShield;
+                        const dArc = Math.hypot(ox - arc.x, oy - arc.y);
+                        const angO = Math.atan2(oy - arc.y, ox - arc.x);
+                        if (Math.abs(dArc - arc.radius) <= o.sphereRadius + arc.thickness * 0.5 + 3 && o.target.isAngleInPiArc(angO)) {
+                            const hx = arc.x + Math.cos(angO) * arc.radius;
+                            const hy = arc.y + Math.sin(angO) * arc.radius;
+                            o.target.triggerPiArcBlock(hx, hy, 'ÓRBITA', o.owner);
+                            orbits.splice(i, 1);
+                            continue;
+                        }
+                    }
+
                     const d = Math.hypot(o.target.x - ox, o.target.y - oy);
                     if (d <= o.target.radius + o.sphereRadius) {
                         o.hitCooldown = 0.45;
-                        o.target.receiveDamage(o.damage);
+                        o.target.receiveDamage(o.damage, false, { origem: 'orbita', atacante: o.owner, origemX: ox, origemY: oy });
                         spawnParticles(ox, oy, o.color, 10);
                     }
                 }
@@ -5294,6 +5451,24 @@
 
             // 2c. Barreiras 360° do Limite (acopladas e soltas)
             drawLimitBarriers();
+
+            // 2d. Destaque de bloqueio da barreira em arco do Pi (π)
+            fighters.forEach(f => {
+                if (!f || !f.piArcShield || !f.piArcShield.active || f.piArcShield.flashTimer <= 0) return;
+                const arc = f.piArcShield;
+                const p = clamp(arc.flashTimer / 0.34, 0, 1);
+                ctx.save();
+                ctx.globalAlpha = p;
+                ctx.lineCap = 'round';
+                ctx.strokeStyle = '#ffffff';
+                ctx.shadowColor = arc.color || f.cor;
+                ctx.shadowBlur = 22;
+                ctx.lineWidth = arc.thickness + 6 * p;
+                ctx.beginPath();
+                ctx.arc(arc.x, arc.y, arc.radius, arc.startAngle, arc.endAngle);
+                ctx.stroke();
+                ctx.restore();
+            });
 
             // 3. Objetos customizados
             drawCustomObjects();
