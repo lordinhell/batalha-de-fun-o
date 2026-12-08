@@ -1598,8 +1598,11 @@
                         <button class="speed-btn" data-speed="5" type="button">5x</button>
                     </div>
 
-                    <button id="btnRandomMatchup" class="btn-secondary" type="button" title="Sortear aleatoriamente uma função para P1 e outra para P2">
-                        🎲 Sortear P1/P2
+                    <button id="btnRandomP1" class="btn-secondary" type="button" title="Sortear aleatoriamente uma função para o P1">
+                        🎲 Sortear P1
+                    </button>
+                    <button id="btnRandomP2" class="btn-secondary" type="button" title="Sortear aleatoriamente uma função para o P2">
+                        🎲 Sortear P2
                     </button>
                 </div>
 
@@ -4894,23 +4897,30 @@
                 document.getElementById('consoleBody').innerHTML = '';
             });
 
-            document.getElementById('btnRandomMatchup').addEventListener('click', () => {
+            function sortearSlot(slotKey, label) {
                 sound.ensure();
-                if (roster.length < 2) {
-                    showToast('Crie pelo menos 2 funções para sortear P1 e P2.');
+                if (roster.length === 0) {
+                    showToast(`Crie pelo menos 1 função para sortear o ${label}.`);
                     return;
                 }
-                const idx1 = Math.floor(Math.random() * roster.length);
-                let idx2 = Math.floor(Math.random() * (roster.length - 1));
-                if (idx2 >= idx1) idx2 += 1;
+                const otherId = slotKey === 'p1Id' ? selection.p2Id : selection.p1Id;
+                const candidates = roster.length > 1
+                    ? roster.filter(fn => fn.id !== otherId)
+                    : roster;
+                const pool = candidates.length > 0 ? candidates : roster;
+                const chosen = pool[Math.floor(Math.random() * pool.length)];
 
-                selection.p1Id = roster[idx1].id;
-                selection.p2Id = roster[idx2].id;
+                selection[slotKey] = chosen.id;
                 saveToStorage();
                 renderRoster();
-                resetBattle(true);
-                showToast(`Sorteado: ${roster[idx1].expressao} vs ${roster[idx2].expressao}!`);
-            });
+                const bothSelected = Boolean(selection.p1Id && selection.p2Id);
+                resetBattle(bothSelected);
+                showToast(`${label} sorteado: ${chosen.expressao}`);
+                addLog(`🎲 ${label} sorteou ${chosen.expressao} (${chosen.nome}).`, 'power');
+            }
+
+            document.getElementById('btnRandomP1').addEventListener('click', () => sortearSlot('p1Id', 'P1'));
+            document.getElementById('btnRandomP2').addEventListener('click', () => sortearSlot('p2Id', 'P2'));
 
             const btnTestField = document.getElementById('btnTestField');
             const testSelect = document.getElementById('testFunctionSelect');
