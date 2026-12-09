@@ -2543,6 +2543,7 @@
         let simRunning = false;
         let simCancelRequested = false;
         let activeTourneyMatchId = null;
+        const compiledPowerCache = new Map();
 
         let tournament = {
             slots: Array(16).fill(null), // 0..7 = Chave A (#1..#8), 8..15 = Chave B (#9..#16)
@@ -3247,9 +3248,9 @@
 
                     if (eventKey === 'espelho_modular' && enemyFighter) {
                         for (let i = barriers.length - 1; i >= 0; i--) {
-                            if (barriers[i].owner === enemyFighter) {
+                            if (barriers[i] && barriers[i].owner === enemyFighter) {
                                 barriers[i].alive = false;
-                                barriers.splice(i, 1);
+                                barriers[i].duration = 0;
                             }
                         }
                     }
@@ -3347,18 +3348,21 @@
                     this.limitPinnedEnemy = null;
                 }
 
-                // Remove projéteis que ficaram parados na barreira
+                // Marca projéteis parados na barreira para remoção segura (sem splice durante iteração)
                 for (let i = projectiles.length - 1; i >= 0; i--) {
-                    if (projectiles[i]._stoppedByLimit === this) {
+                    if (projectiles[i] && projectiles[i]._stoppedByLimit === this) {
                         spawnParticles(projectiles[i].x, projectiles[i].y, projectiles[i].color, 8);
-                        projectiles.splice(i, 1);
+                        projectiles[i]._stoppedByLimit = null;
+                        projectiles[i].life = 0;
                     }
                 }
 
-                // Remove ondas de choque paradas na barreira
+                // Marca ondas de choque paradas na barreira para remoção segura (sem splice durante iteração)
                 for (let i = shockwaves.length - 1; i >= 0; i--) {
-                    if (shockwaves[i]._stoppedByLimit === this) {
-                        shockwaves.splice(i, 1);
+                    if (shockwaves[i] && shockwaves[i]._stoppedByLimit === this) {
+                        shockwaves[i]._stoppedByLimit = null;
+                        shockwaves[i].hitApplied = true;
+                        shockwaves[i].radius = shockwaves[i].maxRadius + 1;
                     }
                 }
 
@@ -3571,23 +3575,30 @@
                 let bounceCount = 0;
 
                 if (this.freezeTimer <= 0) {
+                    const MAX_SAFE_SPD = 1e9;
+                    const desired = clamp(this.targetSpeed, 0, MAX_SAFE_SPD);
+                    if (!Number.isFinite(this.vx) || !Number.isFinite(this.vy)) {
+                        const rnd = Math.random() * Math.PI * 2;
+                        this.vx = Math.cos(rnd) * Math.max(40, desired);
+                        this.vy = Math.sin(rnd) * Math.max(40, desired);
+                    }
                     const mag = Math.hypot(this.vx, this.vy);
-                    const desired = this.targetSpeed;
-                    if (mag < 0.01) {
+                    if (!Number.isFinite(mag) || mag < 0.01) {
                         const rnd = Math.random() * Math.PI * 2;
                         this.vx = Math.cos(rnd) * desired;
                         this.vy = Math.sin(rnd) * desired;
                     } else if (mag > desired) {
-                        const nextMag = desired + (mag - desired) * Math.exp(-dt * 3.2);
+                        const nextMag = clamp(desired + (mag - desired) * Math.exp(-dt * 3.2), 0, MAX_SAFE_SPD);
                         this.vx = (this.vx / mag) * nextMag;
                         this.vy = (this.vy / mag) * nextMag;
                     } else if (mag < desired) {
-                        const nextMag = desired - (desired - mag) * Math.exp(-dt * 5.0);
+                        const nextMag = clamp(desired - (desired - mag) * Math.exp(-dt * 5.0), 0, MAX_SAFE_SPD);
                         this.vx = (this.vx / mag) * nextMag;
                         this.vy = (this.vy / mag) * nextMag;
                     }
 
-                    const curSpd = Math.hypot(this.vx, this.vy);
+                    const curSpd = clamp(Math.hypot(this.vx, this.vy), 0, MAX_SAFE_SPD);
+                    const recordBeam = this.lightBeamEnabled && !headlessSimActive;
                     const minX = this.radius;
                     const maxX = ARENA_W - this.radius;
                     const minY = this.radius;
@@ -3622,7 +3633,7 @@
                             this.x = clamp(this.x + this.vx * remDt, minX, maxX);
                             this.y = clamp(this.y + this.vy * remDt, minY, maxY);
                             this.frameSegments.push({ x1: sx, y1: sy, x2: this.x, y2: this.y });
-                            if (this.lightBeamEnabled) {
+                            if (recordBeam) {
                                 this.beamSegments.push({
                                     x1: sx, y1: sy, x2: this.x, y2: this.y,
                                     life: beamLife, maxLife: beamLife,
@@ -3648,7 +3659,7 @@
                                 this.vy = -this.vy;
                             }
 
-                            if (this.lightBeamEnabled) {
+                            if (recordBeam) {
                                 this.beamSegments.push({
                                     x1: sx, y1: sy, x2: this.x, y2: this.y,
                                     life: beamLife, maxLife: beamLife,
@@ -3689,7 +3700,7 @@
                         this.y = fy.pos;
                         this.vy = fy.vel;
                         this.frameSegments.push({ x1: sx, y1: sy, x2: this.x, y2: this.y });
-                        if (this.lightBeamEnabled) {
+                        if (recordBeam) {
                             this.beamSegments.push({
                                 x1: sx, y1: sy, x2: this.x, y2: this.y,
                                 life: beamLife, maxLife: beamLife,
@@ -3707,8 +3718,8 @@
                     this.y = clamp(this.y, this.radius, ARENA_H - this.radius);
                 }
 
-                // Rastro suave padrão (desligado quando o feixe de luz está ativo para deixar o raio limpo)
-                if (!this.lightBeamEnabled) {
+                // Rastro suave padrão (desligado no modo headless ou quando o feixe de luz está ativo)
+                if (!this.lightBeamEnabled && !headlessSimActive) {
                     this.trail.push({ x: this.x, y: this.y, r: this.radius, alpha: 0.42 });
                     if (this.trail.length > 16) this.trail.shift();
                     for (let i = this.trail.length - 1; i >= 0; i--) {
@@ -3947,7 +3958,12 @@
 
                 const { apiEu, apiInimigo, apiArena } = buildPowerAPI(this, enemy);
                 try {
-                    const fn = new Function('eu', 'inimigo', 'arena', code);
+                    let fn = compiledPowerCache.get(code);
+                    if (!fn) {
+                        fn = new Function('eu', 'inimigo', 'arena', code);
+                        if (compiledPowerCache.size > 120) compiledPowerCache.clear();
+                        compiledPowerCache.set(code, fn);
+                    }
                     fn(apiEu, apiInimigo, apiArena);
                 } catch (err) {
                     addLog(`Erro no poder de ${tag} (${this.nome}): ${err.message}`, 'error');
@@ -4726,11 +4742,13 @@
         function updateBarriers(dt) {
             for (let i = barriers.length - 1; i >= 0; i--) {
                 const b = barriers[i];
+                if (!b) continue;
                 b.duration -= dt;
                 if (b.flashTimer > 0) b.flashTimer = Math.max(0, b.flashTimer - dt);
 
                 if (!b.alive || b.duration <= 0) {
-                    barriers.splice(i, 1);
+                    const bi = barriers.indexOf(b);
+                    if (bi >= 0) barriers.splice(bi, 1);
                     continue;
                 }
 
@@ -5361,6 +5379,12 @@
             // 1. Projéteis
             for (let i = projectiles.length - 1; i >= 0; i--) {
                 const p = projectiles[i];
+                if (!p) continue;
+                if (p.life <= 0) {
+                    const pi = projectiles.indexOf(p);
+                    if (pi >= 0) projectiles.splice(pi, 1);
+                    continue;
+                }
                 if (p._stoppedByLimit) {
                     if (!p._stoppedByLimit.limitEnabled || p._stoppedByLimit.limitState === 'recarga') {
                         p._stoppedByLimit = null;
@@ -5402,7 +5426,8 @@
                             const hx = arc.x + Math.cos(angP) * arc.radius;
                             const hy = arc.y + Math.sin(angP) * arc.radius;
                             p.target.triggerPiArcBlock(hx, hy, 'PROJÉTIL', p.owner);
-                            projectiles.splice(i, 1);
+                            const pi = projectiles.indexOf(p);
+                            if (pi >= 0) projectiles.splice(pi, 1);
                             continue;
                         }
                     }
@@ -5412,22 +5437,26 @@
                         p.target.receiveDamage(p.damage, false, { origem: 'projetil', atacante: p.owner, origemX: p.x, origemY: p.y });
                         spawnParticles(p.x, p.y, p.color, 12);
                         screenShake = Math.max(screenShake, 0.1);
-                        projectiles.splice(i, 1);
+                        const pi = projectiles.indexOf(p);
+                        if (pi >= 0) projectiles.splice(pi, 1);
                         continue;
                     }
                 }
 
                 if (p.life <= 0 || p.x < -40 || p.x > ARENA_W + 40 || p.y < -40 || p.y > ARENA_H + 40) {
-                    projectiles.splice(i, 1);
+                    const pi = projectiles.indexOf(p);
+                    if (pi >= 0) projectiles.splice(pi, 1);
                 }
             }
 
             // 2. Ondas de choque expansivas
             for (let i = shockwaves.length - 1; i >= 0; i--) {
                 const s = shockwaves[i];
+                if (!s) continue;
                 if (s._stoppedByLimit) {
                     if (!s._stoppedByLimit.limitEnabled || s._stoppedByLimit.limitState === 'recarga') {
-                        shockwaves.splice(i, 1);
+                        const si = shockwaves.indexOf(s);
+                        if (si >= 0) shockwaves.splice(si, 1);
                     }
                     continue;
                 }
@@ -5463,7 +5492,8 @@
                 }
 
                 if (s.radius >= s.maxRadius) {
-                    shockwaves.splice(i, 1);
+                    const si = shockwaves.indexOf(s);
+                    if (si >= 0) shockwaves.splice(si, 1);
                 }
             }
 
@@ -5603,6 +5633,7 @@
             // 5. Objetos customizados (coringa)
             for (let i = customObjects.length - 1; i >= 0; i--) {
                 const obj = customObjects[i];
+                if (!obj) continue;
                 obj.duration -= dt;
                 obj.elapsed += dt;
                 if (obj.touchCooldown > 0) obj.touchCooldown -= dt;
@@ -5720,7 +5751,8 @@
                 }
 
                 if (!obj.alive || obj.duration <= 0) {
-                    customObjects.splice(i, 1);
+                    const oi = customObjects.indexOf(obj);
+                    if (oi >= 0) customObjects.splice(oi, 1);
                 }
             }
 
@@ -6604,10 +6636,10 @@
             if (isRunning && !isGameOver && fighters[0] && fighters[1]) {
                 const dt = rawDt * simSpeed;
                 fighters[0].update(dt, fighters[1]);
-                fighters[1].update(dt, fighters[0]);
-                updateLimitBarriers(dt);
-                handleFighterCollision(fighters[0], fighters[1]);
-                updateArenaEffects(dt);
+                if (!isGameOver) fighters[1].update(dt, fighters[0]);
+                if (!isGameOver) updateLimitBarriers(dt);
+                if (!isGameOver) handleFighterCollision(fighters[0], fighters[1]);
+                if (!isGameOver) updateArenaEffects(dt);
                 updateHUD();
             }
 
@@ -6679,6 +6711,7 @@
         }
 
         function resetBattle(autoStart = false) {
+            headlessSimActive = false;
             syncTestSelect();
 
             clearAllBattleEntities();
@@ -7315,6 +7348,10 @@
                 if (el) el.classList.toggle('active', k === tabName);
             });
             if (tabName === 'arena') {
+                if (simRunning) {
+                    simCancelRequested = true;
+                }
+                headlessSimActive = false;
                 resizeCanvas();
                 renderArena();
             } else if (tabName === 'tournament') {
@@ -7704,54 +7741,64 @@
             isRunning = false;
             isGameOver = false;
 
-            clearAllBattleEntities();
-            fighters = [new Fighter(0, bp1), new Fighter(1, bp2)];
-
-            const dt = 1 / 60;
-            const maxSteps = Math.max(60, Math.round(maxSeconds * 60));
-            let elapsed = 0;
-
-            for (let step = 0; step < maxSteps && !isGameOver; step++) {
-                elapsed += dt;
-                fighters[0].update(dt, fighters[1]);
-                if (isGameOver) break;
-                fighters[1].update(dt, fighters[0]);
-                if (isGameOver) break;
-                updateLimitBarriers(dt);
-                if (isGameOver) break;
-                handleFighterCollision(fighters[0], fighters[1]);
-                if (isGameOver) break;
-                updateArenaEffects(dt);
-            }
-
             let winnerSlot = -1; // -1 = empate
             let winnerHpPct = 0;
             let isTimeout = false;
+            let elapsed = 0;
 
-            if (headlessMatchResult && headlessMatchResult.winnerSlot >= 0) {
-                winnerSlot = headlessMatchResult.winnerSlot;
-                winnerHpPct = headlessMatchResult.winnerHpPct;
-            } else {
-                isTimeout = true;
-                const p0 = fighters[0].hp / Math.max(1, fighters[0].maxHp);
-                const p1 = fighters[1].hp / Math.max(1, fighters[1].maxHp);
-                if (tiebreakByHp) {
-                    if (Math.abs(p0 - p1) > 0.0001) {
-                        winnerSlot = p0 > p1 ? 0 : 1;
-                        winnerHpPct = Math.max(p0, p1);
-                    } else {
-                        winnerSlot = Math.random() < 0.5 ? 0 : 1;
-                        winnerHpPct = p0;
+            try {
+                clearAllBattleEntities();
+                fighters = [new Fighter(0, bp1), new Fighter(1, bp2)];
+
+                const dt = 1 / 60;
+                const maxSteps = Math.max(60, Math.round(maxSeconds * 60));
+                const matchWallStart = performance.now();
+
+                for (let step = 0; step < maxSteps && !isGameOver; step++) {
+                    // Proteção contra travamento: aborta uma luta isolada se exceder 250ms reais
+                    if ((step & 63) === 63 && (performance.now() - matchWallStart) > 250) {
+                        break;
+                    }
+                    elapsed += dt;
+                    fighters[0].update(dt, fighters[1]);
+                    if (isGameOver) break;
+                    fighters[1].update(dt, fighters[0]);
+                    if (isGameOver) break;
+                    updateLimitBarriers(dt);
+                    if (isGameOver) break;
+                    handleFighterCollision(fighters[0], fighters[1]);
+                    if (isGameOver) break;
+                    updateArenaEffects(dt);
+                }
+
+                if (headlessMatchResult && headlessMatchResult.winnerSlot >= 0) {
+                    winnerSlot = headlessMatchResult.winnerSlot;
+                    winnerHpPct = headlessMatchResult.winnerHpPct;
+                } else {
+                    isTimeout = true;
+                    const p0 = fighters[0] ? (fighters[0].hp / Math.max(1, fighters[0].maxHp)) : 0;
+                    const p1 = fighters[1] ? (fighters[1].hp / Math.max(1, fighters[1].maxHp)) : 0;
+                    if (tiebreakByHp) {
+                        if (Math.abs(p0 - p1) > 0.0001) {
+                            winnerSlot = p0 > p1 ? 0 : 1;
+                            winnerHpPct = Math.max(p0, p1);
+                        } else {
+                            winnerSlot = Math.random() < 0.5 ? 0 : 1;
+                            winnerHpPct = p0;
+                        }
                     }
                 }
+            } catch (err) {
+                console.warn('Erro capturado na simulação headless:', err);
+                isTimeout = true;
+            } finally {
+                clearAllBattleEntities();
+                headlessSimActive = false;
+                headlessMatchResult = null;
+                manualPowerMode = prevManual;
+                testFieldMode = prevTest;
+                isRunning = prevRunning;
             }
-
-            clearAllBattleEntities();
-            headlessSimActive = false;
-            headlessMatchResult = null;
-            manualPowerMode = prevManual;
-            testFieldMode = prevTest;
-            isRunning = prevRunning;
 
             return { winnerSlot, duration: elapsed, winnerHpPct, isTimeout };
         }
@@ -8007,8 +8054,9 @@
 
             function processChunk() {
                 const startTs = performance.now();
-                // Processa lutas por até ~28ms por frame para manter a UI fluida
-                while (idx < totalJobs && !simCancelRequested && (performance.now() - startTs) < 28) {
+                try {
+                // Processa lutas por até ~22ms por frame para manter a UI sempre responsiva
+                while (idx < totalJobs && !simCancelRequested && (performance.now() - startTs) < 22) {
                     const job = jobs[idx];
                     const res = runHeadlessMatch(job.a, job.b, maxSeconds, tiebreakByHp);
                     const stA = statsMap[job.a.id];
@@ -8061,16 +8109,24 @@
                 progPct.textContent = `${pct}%`;
                 progFill.style.width = `${pct}%`;
 
+                } catch (err) {
+                    console.error('Erro inesperado em processChunk:', err);
+                    simCancelRequested = true;
+                }
+
                 if (idx < totalJobs && !simCancelRequested) {
                     setTimeout(processChunk, 0);
                 } else {
                     simRunning = false;
+                    headlessSimActive = false;
                     document.getElementById('btnRunSim').disabled = false;
                     document.getElementById('btnStopSim').disabled = true;
                     progText.textContent = simCancelRequested
                         ? `Simulação parada (${idx} / ${totalJobs} lutas concluídas).`
                         : `✓ Concluído: ${idx} lutas simuladas!`;
-                    renderSimulationResults(participants, statsMap, pairMatrix, idx, totalDraws, mode);
+                    if (idx > 0) {
+                        renderSimulationResults(participants, statsMap, pairMatrix, idx, totalDraws, mode);
+                    }
                     resetBattle(false);
                 }
             }
