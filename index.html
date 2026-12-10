@@ -2572,7 +2572,8 @@
                     { code: 'eu.ativarLimite({ raioExtra: 24, duracaoSolta: 2, duracaoRecarga: 5, velocidadeFuga: 520, salvarMorte: true });', desc: 'Passiva do Limite (lim): barreira 360° que para tudo que encostar, solta e lança na direção oposta (±45°) por 2s (5s recarga). Com salvarMorte: true, evita 1 golpe fatal por batalha teleportando aleatoriamente com o escudo 360° ativo.' },
                     { code: 'eu.ativarFeixeLuz(true);', desc: 'Ativa feixe de luz contínuo refletindo nas paredes atrás do círculo (intensifica conforme a velocidade aumenta).' },
                     { code: 'eu.receberDano(20);', desc: 'Aplica dano no próprio lutador (útil para ataques refletidos contra quem lançou).' },
-                    { code: 'eu.ativarBarreiraPi({ x: eu.x, y: eu.y, raio: 78, espessura: 11, anguloInicial: -Math.PI / 2, anguloFinal: 0, span: Math.PI / 2, cor: eu.cor });', desc: 'Ativa uma barreira defensiva em arco (como a de π) que bloqueia projéteis, curvas, ondas, órbitas e golpes vindos através do setor protegido.' }
+                    { code: 'eu.ativarBarreiraPi({ x: eu.x, y: eu.y, raio: 78, espessura: 11, anguloInicial: -Math.PI / 2, anguloFinal: 0, span: Math.PI / 2, cor: eu.cor });', desc: 'Ativa uma barreira defensiva em arco (como a de π) que bloqueia projéteis, curvas, ondas, órbitas e golpes vindos através do setor protegido.' },
+                    { code: 'eu.ativarCoroaPlanck({ duracao: 4, folgaInterna: 10, espessura: 28, duracaoEncolher: 5, fatorTamanho: 0.55, fatorDano: 0.55 });', desc: 'Ativa uma coroa circular espessa ao redor de eu (Constante de Planck h): tudo que tocar diminui até sumir; inimigos ficam menores e com menos dano por N segundos.' }
                 ]
             },
             {
@@ -3160,6 +3161,9 @@
                 this.beamSegments = [];
                 this.frameSegments = [];
                 this.piArcShield = null;
+                this.planckCrown = null;
+                this.planckDebuffTimer = 0;
+                this.planckDamageMult = 1;
             }
 
             get targetSpeed() {
@@ -3559,6 +3563,26 @@
                         this.piArcShield.textCooldown = Math.max(0, this.piArcShield.textCooldown - dt);
                     }
                 }
+                if (this.planckCrown && this.planckCrown.active) {
+                    this.planckCrown.duration -= dt;
+                    this.planckCrown.angle = (this.planckCrown.angle || 0) + dt * 1.8;
+                    if (this.planckCrown.flashTimer > 0) {
+                        this.planckCrown.flashTimer = Math.max(0, this.planckCrown.flashTimer - dt);
+                    }
+                    if (this.planckCrown.enemyHitCd > 0) {
+                        this.planckCrown.enemyHitCd = Math.max(0, this.planckCrown.enemyHitCd - dt);
+                    }
+                    if (this.planckCrown.duration <= 0) {
+                        this.planckCrown.active = false;
+                        this.planckCrown = null;
+                    }
+                }
+                if (this.planckDebuffTimer > 0) {
+                    this.planckDebuffTimer = Math.max(0, this.planckDebuffTimer - dt);
+                    if (this.planckDebuffTimer <= 0) {
+                        this.planckDamageMult = 1;
+                    }
+                }
                 if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt * 5);
                 if (this.collisionCooldown > 0) this.collisionCooldown = Math.max(0, this.collisionCooldown - dt);
                 if (this.bodyDmgCooldownTimer > 0) this.bodyDmgCooldownTimer = Math.max(0, this.bodyDmgCooldownTimer - dt);
@@ -3745,8 +3769,14 @@
 
             receiveDamage(amount, silent = false, meta = {}) {
                 if (isGameOver) return 0;
-                const dmg = Math.max(0, Number(amount) || 0);
+                let dmg = Math.max(0, Number(amount) || 0);
                 if (dmg <= 0) return 0;
+
+                // Se o atacante está encolhido pela Constante de Planck (h), seu dano é reduzido
+                const atkPlanck = (meta && meta.atacante) || fighters[1 - this.slot];
+                if (atkPlanck && atkPlanck !== this && atkPlanck.planckDebuffTimer > 0 && atkPlanck.planckDamageMult < 1) {
+                    dmg = Math.max(1, dmg * atkPlanck.planckDamageMult);
+                }
                 if (this.isDummy) {
                     this.hitFlash = 0.65;
                     spawnFloatingText(this.x, this.y - this.radius - 4, `${Math.round(dmg)} (∞)`, '#a7f3d0');
@@ -4048,6 +4078,31 @@
                 desativarBarreiraPi: () => {
                     if (self.piArcShield) self.piArcShield.active = false;
                     self.piArcShield = null;
+                },
+                ativarCoroaPlanck: (opts = {}) => {
+                    const dur = clamp(Number(opts.duracao) || 4, 0.3, 30);
+                    const innerGap = clamp(Number(opts.folgaInterna ?? 10), 2, 80);
+                    const thickness = clamp(Number(opts.espessura ?? 28), 12, 90);
+                    self.planckCrown = {
+                        active: true,
+                        duration: dur,
+                        maxDuration: dur,
+                        innerGap,
+                        thickness,
+                        shrinkDuration: clamp(Number(opts.duracaoEncolher ?? 5), 0.5, 20),
+                        shrinkSizeFactor: clamp(Number(opts.fatorTamanho ?? 0.55), 0.35, 0.9),
+                        shrinkDamageFactor: clamp(Number(opts.fatorDano ?? 0.55), 0.1, 0.95),
+                        shrinkSpeed: clamp(Number(opts.velocidadeEncolher ?? 1.0), 0.3, 4.0),
+                        color: typeof opts.cor === 'string' && opts.cor.trim() ? opts.cor : self.cor,
+                        flashTimer: 0.25,
+                        enemyHitCd: 0,
+                        angle: 0
+                    };
+                    return self.planckCrown;
+                },
+                desativarCoroaPlanck: () => {
+                    if (self.planckCrown) self.planckCrown.active = false;
+                    self.planckCrown = null;
                 },
                 alterarTamanho: (fator = 1.35, segundos = 3) => {
                     self.sizeMult = clamp(Number(fator) || 1.35, 0.35, 3);
@@ -5369,9 +5424,267 @@
             }
         }
 
+        function updatePlanckCrowns(dt) {
+            // A) Continua encolhendo até sumir tudo que já foi tocado pela coroa de Planck
+            for (let i = projectiles.length - 1; i >= 0; i--) {
+                const p = projectiles[i];
+                if (!p || !p._planckShrinking) continue;
+                const spd = p._planckRate || 1;
+                p.radius -= dt * 18 * spd;
+                p.damage *= Math.exp(-dt * 4 * spd);
+                p.vx *= Math.exp(-dt * 5 * spd);
+                p.vy *= Math.exp(-dt * 5 * spd);
+                if (p.radius <= 1.2) {
+                    spawnParticles(p.x, p.y, p._planckColor || p.color, 6);
+                    projectiles.splice(i, 1);
+                }
+            }
+
+            for (let i = shockwaves.length - 1; i >= 0; i--) {
+                const s = shockwaves[i];
+                if (!s || !s._planckShrinking) continue;
+                const spd = s._planckRate || 1;
+                s.hitApplied = true;
+                s.radius -= dt * 320 * spd;
+                if (s.radius <= 6) {
+                    shockwaves.splice(i, 1);
+                }
+            }
+
+            for (let i = zones.length - 1; i >= 0; i--) {
+                const z = zones[i];
+                if (!z || !z._planckShrinking) continue;
+                const spd = z._planckRate || 1;
+                z.radius -= dt * 110 * spd;
+                z.dps *= Math.exp(-dt * 3 * spd);
+                if (z.directDamage !== null) z.directDamage *= Math.exp(-dt * 3 * spd);
+                if (z.radius <= 5) {
+                    spawnParticles(z.x, z.y, z._planckColor || z.color, 8);
+                    z.alive = false;
+                }
+            }
+
+            for (let i = orbits.length - 1; i >= 0; i--) {
+                const o = orbits[i];
+                if (!o || !o._planckShrinking) continue;
+                const spd = o._planckRate || 1;
+                o.sphereRadius -= dt * 20 * spd;
+                o.damage *= Math.exp(-dt * 4 * spd);
+                if (o.sphereRadius <= 1.2) {
+                    orbits.splice(i, 1);
+                }
+            }
+
+            for (let i = curves.length - 1; i >= 0; i--) {
+                const c = curves[i];
+                if (!c || !c._planckShrinking) continue;
+                const spd = c._planckRate || 1;
+                c.thickness -= dt * 14 * spd;
+                c.hitCooldown = Math.max(c.hitCooldown, 0.2);
+                const shrinkFactor = Math.exp(-dt * 1.8 * spd);
+                if (c.points && c.points.length >= 2) {
+                    let cx = 0, cy = 0;
+                    for (let k = 0; k < c.points.length; k++) {
+                        cx += c.points[k].x;
+                        cy += c.points[k].y;
+                    }
+                    cx /= c.points.length;
+                    cy /= c.points.length;
+                    for (let k = 0; k < c.points.length; k++) {
+                        c.points[k].x = cx + (c.points[k].x - cx) * shrinkFactor;
+                        c.points[k].y = cy + (c.points[k].y - cy) * shrinkFactor;
+                        c.points[k].dano *= shrinkFactor;
+                    }
+                }
+                if (c.thickness <= 1.0) {
+                    c.alive = false;
+                }
+            }
+
+            for (let i = barriers.length - 1; i >= 0; i--) {
+                const b = barriers[i];
+                if (!b || !b._planckShrinking) continue;
+                const spd = b._planckRate || 1;
+                b.thickness -= dt * 11 * spd;
+                const mx = (b.x1 + b.x2) * 0.5;
+                const my = (b.y1 + b.y2) * 0.5;
+                const sf = Math.exp(-dt * 2.2 * spd);
+                b.x1 = mx + (b.x1 - mx) * sf;
+                b.y1 = my + (b.y1 - my) * sf;
+                b.x2 = mx + (b.x2 - mx) * sf;
+                b.y2 = my + (b.y2 - my) * sf;
+                if (b.thickness <= 1.0) {
+                    b.alive = false;
+                }
+            }
+
+            for (let i = customObjects.length - 1; i >= 0; i--) {
+                const obj = customObjects[i];
+                if (!obj || !obj._planckShrinking) continue;
+                const spd = obj._planckRate || 1;
+                obj.raio -= dt * 60 * spd;
+                obj.touchCooldown = Math.max(obj.touchCooldown, 0.25);
+                if (obj.raio <= 2) {
+                    spawnParticles(obj.x, obj.y, obj._planckColor || obj.cor, 8);
+                    obj.alive = false;
+                }
+            }
+
+            // B) Detecta tudo que encosta na coroa circular ativa de cada lutador
+            for (let fi = 0; fi < fighters.length; fi++) {
+                const f = fighters[fi];
+                if (!f || !f.planckCrown || !f.planckCrown.active) continue;
+
+                const crown = f.planckCrown;
+                const innerR = f.radius + crown.innerGap;
+                const outerR = innerR + crown.thickness;
+                const rate = crown.shrinkSpeed || 1;
+                const enemy = fighters[1 - f.slot];
+
+                // 1) Inimigo encostando na coroa -> fica menor por 5s e com dano reduzido
+                if (enemy && !enemy.isDummy) {
+                    const distEn = Math.hypot(enemy.x - f.x, enemy.y - f.y);
+                    const touchesCrown = distEn <= outerR + enemy.radius;
+                    if (touchesCrown) {
+                        const alreadyShrunk = enemy.planckDebuffTimer > 0;
+                        enemy.planckDebuffTimer = crown.shrinkDuration;
+                        enemy.planckDamageMult = Math.min(enemy.planckDamageMult, crown.shrinkDamageFactor);
+                        enemy.sizeMult = Math.min(enemy.sizeMult, crown.shrinkSizeFactor);
+                        enemy.sizeMultTimer = Math.max(enemy.sizeMultTimer, crown.shrinkDuration);
+                        crown.flashTimer = Math.max(crown.flashTimer, 0.25);
+
+                        if (crown.enemyHitCd <= 0) {
+                            crown.enemyHitCd = 0.7;
+                            spawnParticles(enemy.x, enemy.y, crown.color, 14);
+                            const pctRed = Math.round((1 - crown.shrinkDamageFactor) * 100);
+                            spawnFloatingText(enemy.x, enemy.y - enemy.radius - 10, `🔬 -${pctRed}% DMG (${crown.shrinkDuration}s)`, crown.color);
+                            sound.tone(760, 0.12, 'sine', 0.06, 420);
+                            if (!alreadyShrunk) {
+                                addLog(`[${f.expressao}] 🔬 Coroa de Planck encolheu ${enemy.expressao} por ${crown.shrinkDuration}s (-${pctRed}% dano)!`, 'power');
+                            }
+                        }
+                    }
+                } else if (enemy && enemy.isDummy) {
+                    const distEn = Math.hypot(enemy.x - f.x, enemy.y - f.y);
+                    if (distEn <= outerR + enemy.radius) {
+                        enemy.planckDebuffTimer = crown.shrinkDuration;
+                        enemy.planckDamageMult = crown.shrinkDamageFactor;
+                        enemy.sizeMult = Math.min(enemy.sizeMult, crown.shrinkSizeFactor);
+                        enemy.sizeMultTimer = Math.max(enemy.sizeMultTimer, crown.shrinkDuration);
+                    }
+                }
+
+                // 2) Projéteis inimigos
+                for (let i = 0; i < projectiles.length; i++) {
+                    const p = projectiles[i];
+                    if (!p || p.target !== f || p._planckShrinking) continue;
+                    const d = Math.hypot(p.x - f.x, p.y - f.y);
+                    if (d <= outerR + p.radius) {
+                        p._planckShrinking = true;
+                        p._planckRate = rate;
+                        p._planckColor = crown.color;
+                        p.homing = false;
+                        crown.flashTimer = Math.max(crown.flashTimer, 0.28);
+                        spawnParticles(p.x, p.y, crown.color, 6);
+                    }
+                }
+
+                // 3) Ondas de choque inimigas
+                for (let i = 0; i < shockwaves.length; i++) {
+                    const s = shockwaves[i];
+                    if (!s || s.target !== f || s._planckShrinking) continue;
+                    const d = Math.hypot(s.x - f.x, s.y - f.y);
+                    if (d <= s.radius + outerR) {
+                        s._planckShrinking = true;
+                        s._planckRate = rate;
+                        s.hitApplied = true;
+                        crown.flashTimer = Math.max(crown.flashTimer, 0.28);
+                    }
+                }
+
+                // 4) Zonas inimigas
+                for (let i = 0; i < zones.length; i++) {
+                    const z = zones[i];
+                    if (!z || !z.alive || z.target !== f || z._planckShrinking) continue;
+                    const d = Math.hypot(z.x - f.x, z.y - f.y);
+                    if (d <= outerR + z.radius) {
+                        z._planckShrinking = true;
+                        z._planckRate = rate;
+                        z._planckColor = crown.color;
+                        crown.flashTimer = Math.max(crown.flashTimer, 0.28);
+                    }
+                }
+
+                // 5) Órbitas inimigas
+                for (let i = 0; i < orbits.length; i++) {
+                    const o = orbits[i];
+                    if (!o || o.target !== f || o._planckShrinking) continue;
+                    const ox = o.owner.x + Math.cos(o.angle) * o.orbitRadius;
+                    const oy = o.owner.y + Math.sin(o.angle) * o.orbitRadius;
+                    if (Math.hypot(ox - f.x, oy - f.y) <= outerR + o.sphereRadius) {
+                        o._planckShrinking = true;
+                        o._planckRate = rate;
+                        crown.flashTimer = Math.max(crown.flashTimer, 0.28);
+                    }
+                }
+
+                // 6) Curvas matemáticas inimigas (Parábola x², Pi π, Espiral φ)
+                for (let i = 0; i < curves.length; i++) {
+                    const c = curves[i];
+                    if (!c || !c.alive || c.target !== f || c._planckShrinking) continue;
+                    let hit = false;
+                    const limD = outerR + c.thickness * 0.5;
+                    for (let k = 0; k < c.points.length - 1; k++) {
+                        const res = closestPointOnSegment(f.x, f.y, c.points[k].x, c.points[k].y, c.points[k + 1].x, c.points[k + 1].y);
+                        if (res.dist <= limD) {
+                            hit = true;
+                            spawnParticles(res.x, res.y, crown.color, 8);
+                            break;
+                        }
+                    }
+                    if (hit) {
+                        c._planckShrinking = true;
+                        c._planckRate = rate;
+                        c.hitCooldown = Math.max(c.hitCooldown, 0.3);
+                        crown.flashTimer = Math.max(crown.flashTimer, 0.3);
+                    }
+                }
+
+                // 7) Barreiras espelho inimigas (Modular |x|)
+                for (let i = 0; i < barriers.length; i++) {
+                    const b = barriers[i];
+                    if (!b || !b.alive || b.target !== f || b._planckShrinking) continue;
+                    const res = closestPointOnSegment(f.x, f.y, b.x1, b.y1, b.x2, b.y2);
+                    if (res.dist <= outerR + b.thickness * 0.5) {
+                        b._planckShrinking = true;
+                        b._planckRate = rate;
+                        crown.flashTimer = Math.max(crown.flashTimer, 0.3);
+                        spawnParticles(res.x, res.y, crown.color, 10);
+                    }
+                }
+
+                // 8) Objetos customizados inimigos com área/raio (ex: esferas da e^(iθ))
+                for (let i = 0; i < customObjects.length; i++) {
+                    const obj = customObjects[i];
+                    if (!obj || !obj.alive || obj.target !== f || obj.raio <= 0 || obj._planckShrinking) continue;
+                    const d = Math.hypot(obj.x - f.x, obj.y - f.y);
+                    if (d <= outerR + obj.raio) {
+                        obj._planckShrinking = true;
+                        obj._planckRate = rate;
+                        obj._planckColor = crown.color;
+                        obj.touchCooldown = Math.max(obj.touchCooldown, 0.3);
+                        crown.flashTimer = Math.max(crown.flashTimer, 0.28);
+                    }
+                }
+            }
+        }
+
         function updateArenaEffects(dt) {
             // -1. Anulação do Zero (roda antes de barreiras e colisões de efeitos)
             updateNullifiers();
+
+            // -0.5. Coroa circular da Constante de Planck (h): encolhe ataques e inimigos que tocarem
+            updatePlanckCrowns(dt);
 
             // 0. Barreiras refletoras (rodam antes para interceptar ataques no mesmo frame)
             updateBarriers(dt);
@@ -6279,6 +6592,68 @@
             // 2c. Barreiras 360° do Limite (acopladas e soltas)
             drawLimitBarriers();
 
+            // 2e. Coroa circular espessa da Constante de Planck (h)
+            fighters.forEach(f => {
+                if (!f || !f.planckCrown || !f.planckCrown.active) return;
+                const cr = f.planckCrown;
+                const innerR = f.radius + cr.innerGap;
+                const outerR = innerR + cr.thickness;
+                const midR = innerR + cr.thickness * 0.5;
+                const fade = Math.min(1, cr.duration / 0.35);
+                const flash = cr.flashTimer > 0 ? Math.min(1, cr.flashTimer / 0.3) : 0;
+
+                ctx.save();
+                ctx.globalAlpha = fade;
+
+                // Faixa preenchida da coroa circular (anel espesso)
+                ctx.beginPath();
+                ctx.arc(f.x, f.y, midR, 0, Math.PI * 2);
+                ctx.strokeStyle = hexToRgba(cr.color, 0.24 + flash * 0.26);
+                ctx.shadowColor = cr.color;
+                ctx.shadowBlur = 14 + flash * 16;
+                ctx.lineWidth = cr.thickness;
+                ctx.stroke();
+
+                // Borda externa luminosa da coroa
+                ctx.beginPath();
+                ctx.arc(f.x, f.y, outerR, 0, Math.PI * 2);
+                ctx.strokeStyle = flash > 0.2 ? '#ffffff' : cr.color;
+                ctx.lineWidth = 3.2 + flash * 1.5;
+                ctx.stroke();
+
+                // Borda interna da coroa
+                ctx.shadowBlur = 6;
+                ctx.beginPath();
+                ctx.arc(f.x, f.y, innerR, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+                ctx.lineWidth = 1.8;
+                ctx.stroke();
+
+                // Anel quântico tracejado girando no centro da coroa
+                ctx.shadowBlur = 0;
+                ctx.save();
+                ctx.translate(f.x, f.y);
+                ctx.rotate(cr.angle || 0);
+                ctx.setLineDash([8, 10]);
+                ctx.beginPath();
+                ctx.arc(0, 0, midR, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+                ctx.lineWidth = 1.6;
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.restore();
+
+                // Barra circular de duração restante na borda externa
+                const progDur = clamp(cr.duration / Math.max(0.1, cr.maxDuration), 0, 1);
+                ctx.beginPath();
+                ctx.arc(f.x, f.y, outerR + 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progDur);
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 2.2;
+                ctx.stroke();
+
+                ctx.restore();
+            });
+
             // 2d. Destaque de bloqueio da barreira em arco do Pi (π)
             fighters.forEach(f => {
                 if (!f || !f.piArcShield || !f.piArcShield.active || f.piArcShield.flashTimer <= 0) return;
@@ -6559,6 +6934,16 @@
                     ctx.font = `800 ${fontSize}px "JetBrains Mono", Consolas, monospace`;
                 }
                 ctx.fillText(f.expressao, f.x, f.y + 1);
+
+                if (f.planckDebuffTimer > 0) {
+                    const pctRed = Math.round((1 - (f.planckDamageMult || 1)) * 100);
+                    ctx.font = '800 10px "JetBrains Mono", Consolas, monospace';
+                    ctx.fillStyle = '#c4b5fd';
+                    ctx.shadowColor = '#000000';
+                    ctx.shadowBlur = 4;
+                    ctx.fillText(`🔬 -${pctRed}% (${f.planckDebuffTimer.toFixed(1)}s)`, f.x, f.y - f.radius - 26);
+                    ctx.shadowBlur = 0;
+                }
 
                 ctx.font = '700 10px "JetBrains Mono", Consolas, monospace';
                 ctx.fillStyle = f.slot === 0 ? '#00f0ff' : '#ff6ba9';
